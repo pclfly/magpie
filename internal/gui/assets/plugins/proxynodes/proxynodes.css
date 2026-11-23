@@ -1,0 +1,91 @@
+/* The Proxy nodes page: a box per part (the kernel, the subscriptions, the
+   nodes, the bindings), each a list of rows as magpie's pages draw them. */
+.pn .pn-box { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; background: var(--card); }
+.pn .pn-box .row-head { margin-bottom: 6px; }
+/* the nodes are a table: one grid for the heading and every row, so a
+   column lines up down the list, and an empty cell is still a cell. The
+   list scrolls on its own, and past its last row the page goes on
+   scrolling: overscroll-behavior is .holds' contain (app.css) by default,
+   which would stop the wheel there. */
+.pn .pn-list { max-height: 340px; overflow: auto; overscroll-behavior-y: auto; }
+/* name, type, address, port, in use, enabled, delay, test: the name takes
+   the room it needs and no more, the rest are as wide as their words, so
+   the table sits at the left of its box rather than pushed right by a
+   name column that ate what was left */
+.pn .pn-grid { display: grid; grid-template-columns: 22px minmax(130px, 240px) 64px 190px 86px 52px 92px 78px 52px; align-items: center; gap: 8px; padding: 3px 0; justify-content: start; }
+/* the heading is opaque: opacity on the element fades its background too,
+   and the rows showed through it as it stuck (color carries the dimming) */
+.pn .pn-head > .pn-hbtn { padding-left: 7px; }
+.pn .pn-head > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pn .pn-head { position: sticky; top: 0; z-index: 1; background: var(--card); font-size: 12px; color: var(--muted); padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+.pn .pn-num { text-align: right; }
+.pn .pn-node .who { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pn .pn-node .pn-flag { flex: 0 0 auto; }
+.pn .pn-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pn .pn-use { font-variant-numeric: tabular-nums; }
+/* what the list shows: all, what passed, what failed, what is carried, what
+   is off. Left, at its own line, so it reads as the list's own switch */
+.pn .pn-tabs { margin: 2px 0 6px; align-self: flex-start; max-width: 100%; overflow: auto; }
+.pn .pn-grid > * { min-width: 0; }
+.pn .pn-addr-cell { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.pn .pn-addr-cell .copy { flex: none; }
+.pn .pn-addr { font-family: var(--mono, ui-monospace, monospace); font-size: 12px; opacity: 0.75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a narrow window drops the address: the name and the port say which node
+   a request goes through, and the address is the port's own copy */
+@media (max-width: 1000px) {
+  .pn .pn-grid { grid-template-columns: 22px minmax(110px, 180px) 56px 74px 44px 86px 64px 44px; }
+  .pn .pn-grid > .pn-addr-cell { display: none; }
+}
+.pn .pn-url, .pn .pn-ua { width: 100%; }
+.pn .pn-url, .pn .pn-form input { width: 100%; }
+.pn .pn-bind { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+.pn .pn-bind .who { flex: 0 1 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pn .pn-node-pick { flex: 0 1 420px; text-align: left; }
+.pn label.row { display: flex; align-items: center; gap: 8px; }
+.pn .hint.warn { color: var(--warn, #b45309); }
+
+/* a subscription's row: its name, where it comes from, how many nodes it
+   lists, when it was last read, and its buttons */
+.pn .pn-src { border-top: 1px solid var(--line); padding: 6px 0; }
+.pn .pn-src:first-of-type { border-top: 0; }
+.pn .pn-src.off .who, .pn .pn-src.off .pn-src-url, .pn .pn-src.off .pn-count { opacity: 0.55; }
+.pn .pn-src .who { flex: 0 1 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pn .pn-src-url { flex: 0 1 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pn .pn-count { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+.pn .pn-on { flex: 0 0 auto; }
+
+/* the form a subscription is added or edited in */
+.pn .pn-form { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 8px; }
+.pn .pn-form-buttons { margin-top: 8px; gap: 8px; }
+
+/* one node's last test: a number, dimmed when it is old, or the word for a
+   node that failed */
+.pn .pn-ms { text-align: right; font-variant-numeric: tabular-nums; }
+.pn .pn-ms.old { opacity: 0.5; }
+.pn .pn-ms.bad { color: var(--warn, #b45309); }
+.pn .pn-all { flex: 0 0 auto; margin-right: 4px; }
+.pn .pn-port { flex: 0 0 auto; }
+.pn .pn-port.on { font-variant-numeric: tabular-nums; }
+/* a port whose own node went quiet: the port, the way back, and who serves
+   it now — stacked in the cell the port has */
+.pn .pn-port-cell { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
+.pn .pn-back { flex: 0 0 auto; }
+.pn .pn-served { flex: 1 0 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.8; }
+
+/* the words that keep nodes out, and the nodes they keep out */
+.pn .pn-words { margin: 2px 0 0; }
+.pn .pn-excluded { flex: 0 0 auto; }
+.pn .pn-node.gone .who, .pn .pn-node.gone .pn-type, .pn .pn-node.gone .pn-sub { opacity: 0.5; }
+.pn .pn-flag { border: 1px solid var(--line); border-radius: 6px; padding: 0 5px; font-size: 11px; opacity: 0.7; }
+.pn label.pn-off { flex: 0 0 auto; white-space: nowrap; gap: 4px; }
+.pn .pn-subpick, .pn .pn-provpick, .pn .pn-nodepick { flex: 0 1 auto; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* the accounts, under the provider each belongs to */
+/* the two filters and the two buttons: a narrow window wraps them onto a
+   second line rather than cutting a node's name short */
+.pn .pn-acct-head { flex-wrap: wrap; height: auto; row-gap: 4px; }
+.pn .pn-group { border-top: 1px solid var(--line); padding-top: 4px; margin-top: 6px; }
+.pn .pn-group:first-of-type { border-top: 0; margin-top: 0; }
+.pn .pn-provider { display: flex; align-items: center; gap: 8px; padding: 2px 0 4px; font-weight: 600; }
+.pn .pn-provider .who { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pn .pn-bind .who { flex: 0 1 200px; }

@@ -49,7 +49,7 @@ func (v cachingVendor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"event: message_delta\ndata: " + `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":7}}`,
 			"event: message_stop\ndata: " + `{"type":"message_stop"}`,
 		}
-	case "chat", "chat-anthropic-names", "chat-deepseek", "chat-zero-details", "chat-moonshot", "chat-mistral", "chat-mistral-zero-details":
+	case "chat", "chat-anthropic-names", "chat-deepseek", "chat-zero-details", "chat-moonshot", "chat-mistral", "chat-mistral-zero-details", "chat-kimi-top-zero":
 		u := map[string]string{
 			// OpenAI's: prompt_tokens counts the cached ones too
 			"chat": `{"prompt_tokens":352,"completion_tokens":7,"total_tokens":359,"prompt_tokens_details":{"cached_tokens":300}}`,
@@ -65,6 +65,9 @@ func (v cachingVendor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			// a 0 of OpenAI's, counted in prompt_tokens (daoche_wuzui on X)
 			"chat-mistral":              `{"prompt_tokens":352,"completion_tokens":7,"total_tokens":359,"num_cached_tokens":300}`,
 			"chat-mistral-zero-details": `{"prompt_tokens":352,"completion_tokens":7,"total_tokens":359,"prompt_tokens_details":{"cached_tokens":0},"num_cached_tokens":300}`,
+			// WorkBuddy's own: a 0 at the top beside the nested 300, which
+			// Kimi Code reads first (阿苍's dock showed no hit)
+			"chat-kimi-top-zero": `{"prompt_tokens":352,"completion_tokens":7,"total_tokens":359,"prompt_tokens_details":{"cached_tokens":300},"prompt_cache_hit_tokens":300,"prompt_cache_miss_tokens":52,"cached_tokens":0}`,
 		}[v.wire]
 		whole = `{"id":"c1","object":"chat.completion","model":"m1","choices":[{"index":0,"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}],"usage":` + u + `}`
 		events = []string{

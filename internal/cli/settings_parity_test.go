@@ -294,6 +294,15 @@ var notYet = map[string]string{
 	"POST /api/agents/telemetry/{id}":            A,  // api.go
 	"POST /api/cli":                              A,  // api.go
 	"POST /api/cli-behind/quiet":                 W,  // api.go
+	"GET /api/nodes":                             W,  // nodes.go: a Clash subscription's nodes and the kernel carrying them, drawn by the Proxy nodes page
+	"POST /api/nodes/subscription":               W,  // nodes.go
+	"POST /api/nodes/picked":                     W,  // nodes.go
+	"POST /api/nodes/kernel":                     W,  // nodes.go
+	"POST /api/nodes/autostart":                  W,  // nodes.go
+	"POST /api/nodes/bind":                       W,  // nodes.go
+	"POST /api/nodes/test":                       W,  // nodes.go: a node's delay, measured by the kernel and drawn by the Proxy nodes page
+	"POST /api/nodes/off":                        W,  // nodes.go: a node turned off, out of the kernel and out of a test
+	"POST /api/nodes/standin":                    W,  // nodes.go: a port moved onto another node (or back), as WatchHealth does by itself
 	"POST /api/gateway/held/reveal":              W,  // api.go
 	"POST /api/profile/{action}":                 A,  // api.go
 	"POST /api/proxy/check":                      S2, // api.go

@@ -199,6 +199,18 @@ func TestMayMendUsageOnlyOtherNames(t *testing.T) {
 	if !changed || !strings.Contains(string(out), `"prompt_tokens_details":{"cached_tokens":300}`) || !strings.Contains(string(out), `"prompt_tokens":352`) {
 		t.Errorf("Moonshot's usage came back %s (changed %v)", out, changed)
 	}
+	// Kimi Code reads the top-level count first, so a 0 beside the nested
+	// 300 is told 300 too.
+	out, changed = openAIUsage(json.RawMessage(`{"prompt_tokens":352,"completion_tokens":7,"total_tokens":359,"prompt_tokens_details":{"cached_tokens":300},"cached_tokens":0}`))
+	var kimi struct {
+		Cached  int `json:"cached_tokens"`
+		Details struct {
+			Cached int `json:"cached_tokens"`
+		} `json:"prompt_tokens_details"`
+	}
+	if !changed || json.Unmarshal(out, &kimi) != nil || kimi.Cached != 300 || kimi.Details.Cached != 300 {
+		t.Errorf("a 0 beside the nested 300 came back %s (changed %v)", out, changed)
+	}
 }
 
 // A plugin's reply reaches a Chat agent with its cache in OpenAI's names
@@ -230,4 +242,75 @@ func TestPluginAgentReadsCacheTokens(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Kimi Code reads a Chat usage's cache as `cached_tokens ??
+// prompt_tokens_details?.cached_tokens`, the top-level count first, and a
+// 0 there is not null: a WorkBuddy reply that says 0 at the top beside the
+// 300 it read showed no hit at all (阿苍's Kimi Code dock), while a reply
+// carrying only the nested count showed it. The gateway tells both the
+// count it read.
+func TestKimiCodeReadsTheTopLevelCacheCount(t *testing.T) {
+	for _, wire := range []string{"chat-kimi-top-zero", "chat"} {
+		t.Run(wire, func(t *testing.T) {
+			fresh(t)
+			up := httptest.NewServer(cachingVendor{wire})
+			t.Cleanup(up.Close)
+			p := provider.Provider{ID: "fake", Name: "Fake", Key: "k", Models: []string{"m1"}}
+			p.Chat = up.URL + "/v1"
+			if err := provider.Save(p); err != nil {
+				t.Fatal(err)
+			}
+			rec := httptest.NewRecorder()
+			New().Handler().ServeHTTP(rec, httptest.NewRequest("POST", "/v1/chat/completions",
+				strings.NewReader(`{"model":"fake/m1","stream":true,"stream_options":{"include_usage":true},"messages":[{"role":"user","content":"hi"}]}`)))
+			if rec.Code != 200 || !strings.Contains(rec.Body.String(), "hi") {
+				t.Fatalf("%d %s", rec.Code, rec.Body)
+			}
+			if got := kimiCodeCacheRead(rec.Body.String()); got != 300 {
+				t.Errorf("Kimi Code reads %d cached tokens, want 300\n%s", got, rec.Body)
+			}
+		})
+	}
+}
+
+// kimiCodeCacheRead is the cache read Kimi Code's own reader takes from a
+// Chat stream: usage.cached_tokens ?? prompt_tokens_details.cached_tokens,
+// the last usage the stream told.
+func kimiCodeCacheRead(body string) int {
+	read := 0
+	for _, line := range strings.Split(body, "\n") {
+		d, ok := strings.CutPrefix(line, "data: ")
+		if !ok {
+			continue
+		}
+		var j struct {
+			Usage map[string]json.RawMessage `json:"usage"`
+		}
+		if json.Unmarshal([]byte(d), &j) != nil || j.Usage == nil {
+			continue
+		}
+		count := func(v json.RawMessage) (int, bool) {
+			if len(v) == 0 || string(v) == "null" {
+				return 0, false
+			}
+			var n int
+			if json.Unmarshal(v, &n) != nil {
+				return 0, false
+			}
+			return n, true
+		}
+		if n, ok := count(j.Usage["cached_tokens"]); ok {
+			read = n
+			continue
+		}
+		var details map[string]json.RawMessage
+		if json.Unmarshal(j.Usage["prompt_tokens_details"], &details) != nil {
+			continue
+		}
+		if n, ok := count(details["cached_tokens"]); ok {
+			read = n
+		}
+	}
+	return read
 }

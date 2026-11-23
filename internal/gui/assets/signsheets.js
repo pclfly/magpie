@@ -113,7 +113,7 @@ window.chooseSheet = function (sub) {
   window.signProxyRow(sub, tt);
   box.append(tt);
   const go = el("button", "text primary", t(risk ? "Sign in anyway" : "Sign in on this computer"));
-  const o = { user: signing.forUser, proxy: signing.picked };
+  const o = { user: signing.forUser, proxy: signing.picked, hold: signing.hold };
   go.onclick = () => startSignIn(sub.agent, true, undefined, o);
   const close = el("button", "text", t("Cancel"));
   close.onclick = cancelSignIn;
@@ -152,7 +152,7 @@ window.siteSheet = function (sub) {
     const b = el("button", "text primary", t(label));
     b.dataset.site = id;
     b.title = host;
-    b.onclick = () => startSignIn(sub.agent, true, id, { user: flow.forUser, proxy: flow.picked });
+    b.onclick = () => startSignIn(sub.agent, true, id, { user: flow.forUser, proxy: flow.picked, hold: flow.hold });
     sites.append(b);
   }
   box.append(sites);
@@ -165,7 +165,7 @@ window.siteSheet = function (sub) {
       if (labels.some((l) => (m.label || "").includes(l))) return;
       const b = el("button", "link", inLang(m.labels, t(m.label || (m.type === "api" ? "API key" : "Browser"))));
       b.dataset.method = String(i);
-      b.onclick = () => startPluginSignIn(sub, i, {}, { user: flow.forUser, proxy: flow.picked });
+      b.onclick = () => startPluginSignIn(sub, i, {}, { user: flow.forUser, proxy: flow.picked, hold: flow.hold });
       ways.append(b);
     });
     if (ways.childElementCount) box.append(ways);
@@ -189,8 +189,9 @@ function signInThrough(sub, v) {
     signing = { ...f, picked: v, proxy: v, askProxy: false };
     return renderProviders();
   }
-  // one for another computer stays one (YaCo on Discord)
-  const o = { user: f?.forUser, proxy: v, linkOnly: f?.linkAsked };
+  // one for another computer stays one (YaCo on Discord), and one held
+  // for its proxy stays held
+  const o = { user: f?.forUser, proxy: v, linkOnly: f?.linkAsked, hold: f?.hold };
   if (!sub.plugin) return startSignIn(sub.agent, true, f?.site, o); // which ends this one
   if (f?.id && signingOpen()) api("signin/" + f.id + "/cancel", {}).catch(() => {});
   startPluginSignIn(sub, f?.method, f?.inputs || {}, o);

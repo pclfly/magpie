@@ -41,7 +41,6 @@ func FactoryBaseForTest(api, eu string) func() {
 }
 
 var (
-	factoryClient = &http.Client{Timeout: 30 * time.Second}
 	// factoryMu holds the accounts still while the mover reads them
 	factoryMu sync.Mutex
 )
@@ -138,7 +137,7 @@ func factoryWhoami(ctx context.Context, c factoryCreds) (factoryWho, error) {
 	if c.Active != "" {
 		req.Header.Set("X-Factory-Org-Id", c.Active)
 	}
-	res, err := factoryClient.Do(req)
+	res, err := appClient(30*time.Second, nil).Do(req)
 	if err != nil {
 		return who, err
 	}

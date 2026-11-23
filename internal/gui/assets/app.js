@@ -7522,7 +7522,7 @@ async function pluginSignIn(id, e) {
   closeModal();
   adding = true; editing = null; draft = null; presetQuery = "";
   renderProviders();
-  startSignIn(id);
+  startSignIn(id, 0, 0, { hold: 1 });
   if (!go) return;
   $("#addSheet .signing")?.scrollIntoView({ block: "center" });
   arrived($("#view-providers"));
@@ -7601,7 +7601,7 @@ function subTile(x) {
     markAdded(b, x.single ? 1 : n);
     b.title += "\n" + (x.single ? t("Signed in") : t(n === 1 ? "1 account" : "{n} accounts", { n })) + " · " + t(x.single ? "signed in · click to switch account" : "click to add another account");
   }
-  b.onclick = () => startSignIn(x.agent, false, undefined, { where: 1 });
+  b.onclick = () => startSignIn(x.agent, false, undefined, { where: 1, hold: 1 });
   return b;
 }
 
@@ -13046,7 +13046,7 @@ async function startSignIn(agent, risky, site, o = {}) {
   // Settings keeps sign-in pages to their link, or for a page on another
   // computer
   if (o.where && !site && awayOf(subOf(agent)) && !remotePage && !(prefs || state?.settings)?.signInLinkOnly) {
-    return signAsk({ agent, state: "where", forUser: o.user, picked: o.proxy });
+    return signAsk({ agent, state: "where", forUser: o.user, picked: o.proxy, hold: o.hold });
   }
   if (agent === "codex" && !site && remotePage) site = "device";
   // one on more than one site says which first
@@ -13055,7 +13055,9 @@ async function startSignIn(agent, risky, site, o = {}) {
   }
   if (subOf(agent)?.plugin) return startPluginSignIn(subOf(agent), pluginMethod(subOf(agent), site), {}, o);
   // linkAsked: this one kept to its link by the reader, not by Settings
-  const keep = { site, forUser: o.user, picked: o.proxy, linkAsked: !!o.linkOnly };
+  // adding an account holds the page until the proxy is picked: the sheet
+  // shows the link and the proxy, and Open in browser opens it then
+  const keep = { site, forUser: o.user, picked: o.proxy, linkAsked: !!o.linkOnly, hold: o.hold ?? signing?.hold };
   signing = { agent, ...keep, proxy: o.proxy ?? signInProxyOf(agent, o.user), state: "starting" };
   renderProviders();
   try {
@@ -13063,7 +13065,7 @@ async function startSignIn(agent, risky, site, o = {}) {
     if (site) body.site = site;
     if (o.user) body.user = o.user;
     if (o.proxy != null) body.proxy = o.proxy;
-    if (o.linkOnly) body.linkOnly = true;
+    if (o.linkOnly || keep.hold) body.linkOnly = true;
     // a page on another computer than magpie: Claude's code page, which
     // that computer can show (YaCo on Discord); ChatGPT's is the device
     // page there already (codexWay), and no other has two links
@@ -13128,7 +13130,7 @@ async function followSignIn(id) {
 
 // signingKept: a sign-in's site, way, account and proxy across updates
 function signingKept() {
-  return { site: signing.site, method: signing.method, inputs: signing.inputs, forUser: signing.forUser, picked: signing.picked, askProxy: signing.askProxy, customProxy: signing.customProxy, openError: signing.openError, linkOnly: signing.linkOnly, linkAsked: signing.linkAsked };
+  return { site: signing.site, method: signing.method, inputs: signing.inputs, forUser: signing.forUser, picked: signing.picked, askProxy: signing.askProxy, customProxy: signing.customProxy, openError: signing.openError, linkOnly: signing.linkOnly, linkAsked: signing.linkAsked, hold: signing.hold };
 }
 
 // signInProxyOf: the proxy an account's sign-in goes through when none is
@@ -13171,12 +13173,15 @@ async function startPluginSignIn(sub, method, inputs = {}, o = {}) {
   }
   if (method == null) {
     if (ms.length > 1) {
-      signing = { agent: sub.agent, state: "method", forUser: o.user, picked: o.proxy };
+      signing = { agent: sub.agent, state: "method", forUser: o.user, picked: o.proxy, hold: o.hold ?? signing?.hold };
       return renderProviders();
     }
     method = 0;
   }
-  const keep = { method, inputs, forUser: o.user, picked: o.proxy };
+  // held as the built-in subscriptions are: the page opens when the reader
+  // has picked the proxy, not before
+  const keep = { method, inputs, forUser: o.user, picked: o.proxy, hold: o.hold ?? signing?.hold };
+  if (keep.hold) keep.linkOnly = true;
   signing = { agent: sub.agent, ...keep, proxy: o.proxy ?? signInProxyOf(sub.agent, o.user), state: "starting" };
   renderProviders();
   try {
@@ -13289,7 +13294,7 @@ function renderPluginAsk(sub) {
       const acts = tt.appendChild(el("span", "acts"));
       const other = el("button", "link other-ways", t("Other ways to sign in…"));
       other.onclick = () => {
-        signing = { agent: sub.agent, state: "method", forUser: flow.forUser, picked: flow.picked };
+        signing = { agent: sub.agent, state: "method", forUser: flow.forUser, picked: flow.picked, hold: flow.hold };
         renderProviders();
       };
       acts.append(other);
@@ -13471,7 +13476,7 @@ function awayWay(sub, cls = "link") {
   if (!awayOf(sub)) return null;
   const flow = signing;
   const b = el("button", cls + " another-computer", t("Sign in on another computer…"));
-  b.onclick = () => startSignIn(sub.agent, true, flow.site, { user: flow.forUser, proxy: flow.picked, linkOnly: 1 });
+  b.onclick = () => startSignIn(sub.agent, true, flow.site, { user: flow.forUser, proxy: flow.picked, linkOnly: 1, hold: flow.hold });
   return b;
 }
 function renderSigning(sub) {
@@ -13516,6 +13521,7 @@ function renderSigning(sub) {
   tt.append(el("span", "n", t("Finish signing in to {name} in your browser", { name: sub.name })),
     el("span", "s", signing.state === "starting" ? t("Starting the sign-in…")
       : signing.linkOnly && !signing.opened && signing.linkAsked ? t("Copy the link below into a browser on the other computer.")
+      : signing.hold && !signing.opened ? t("Pick the proxy below first, then open the sign-in page when you are ready.")
       : signing.linkOnly && !signing.opened ? t("magpie didn't open the sign-in page, as set in Settings. Copy the link below into the browser you sign in with.")
       : signing.openError === openBlocked ? t("Your browser blocked the sign-in page from opening. Open it with Open again below, or copy the link into a browser.")
       : signing.openError ? t("magpie couldn't open your browser: {error}. Open the sign-in link below in a browser yourself.", { error: signing.openError })
@@ -13527,7 +13533,7 @@ function renderSigning(sub) {
       : sub.agent === "factory" ? t("magpie opened Factory's sign-in page. Check it shows this code and confirm it; the account shows up here as soon as you're done.")
       : t("magpie opened GitHub's device page. Enter this code there; the account shows up here as soon as you're done.")));
   // "as set in Settings" leads there: Privacy's Sign-in pages
-  if (signing.state !== "starting" && signing.linkOnly && !signing.opened && !signing.linkAsked) {
+  if (signing.state !== "starting" && signing.linkOnly && !signing.hold && !signing.opened && !signing.linkAsked) {
     const go = el("button", "text", t("Settings") + " ›");
     go.type = "button";
     go.onclick = (e) => openSettingsAt(e, "privacy", "#signInOpenRow");
@@ -13652,8 +13658,9 @@ function renderSigning(sub) {
   if (others) {
     const other = el("button", "link other-ways", t("Other ways to sign in…"));
     other.onclick = () => {
+      const hold = signing.hold;
       stopSignIn();
-      signing = { agent: sub.agent, state: "method" };
+      signing = { agent: sub.agent, state: "method", hold };
       renderProviders();
     };
     acts().append(other);
@@ -14062,7 +14069,7 @@ function renderAccounts(a, p) {
   if (pv.codexProjects) import("./codexprojects.js").then(() => list.append(codexProjectsNote(codexNote, accountAction)), () => {});
   if (signing?.agent === a.agent) list.append(renderSigning(sub));
   else {
-    list.append(addRow(t(sub.single && sub.plugin ? "Sign in again" : sub.single ? "Sign in to another {name} account" : sub.plugin?.keys ? "Add another key" : "Add another {name} account", { name: sub.name }), () => startSignIn(a.agent, 0, 0, { where: 1 })));
+    list.append(addRow(t(sub.single && sub.plugin ? "Sign in again" : sub.single ? "Sign in to another {name} account" : sub.plugin?.keys ? "Add another key" : "Add another {name} account", { name: sub.name }), () => startSignIn(a.agent, 0, 0, { where: 1, hold: 1 })));
     if (sub.importable) {
       const imp = addRow(importSay(a.agent).row || t("Import accounts from a file…"), () => startImport(a.agent));
       imp.title = importSay(a.agent).from;
