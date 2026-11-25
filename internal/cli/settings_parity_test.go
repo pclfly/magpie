@@ -300,6 +300,7 @@ var notYet = map[string]string{
 	"POST /api/nodes/kernel":                     W,  // nodes.go
 	"POST /api/nodes/autostart":                  W,  // nodes.go
 	"POST /api/nodes/bind":                       W,  // nodes.go
+	"POST /api/nodes/provider":                   W,  // nodes.go: a provider's own row — the Proxy line its editor shows — set to a node's port, or back to the settings' proxy
 	"POST /api/nodes/test":                       W,  // nodes.go: a node's delay, measured by the kernel and drawn by the Proxy nodes page
 	"POST /api/nodes/off":                        W,  // nodes.go: a node turned off, out of the kernel and out of a test
 	"POST /api/nodes/standin":                    W,  // nodes.go: a port moved onto another node (or back), as WatchHealth does by itself

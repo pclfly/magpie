@@ -209,9 +209,17 @@ type Source struct {
 	// ID is the subscription's own, made when it is added: the kept copy's
 	// file, and half of every port its nodes are given, are named by it.
 	// The first subscription magpie had is "".
-	ID     string            `json:"id"`
-	Name   string            `json:"name,omitempty"`
-	URL    string            `json:"url,omitempty"`
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+	// URL is the address the subscription is fetched from. Empty is a
+	// subscription the user imported from a file of their own: it is what
+	// that file held, never fetched (Refresh says so), and importing it
+	// again is how it is updated.
+	URL string `json:"url,omitempty"`
+	// File is the name of the file a local subscription was imported from,
+	// kept so the page can say which one it is; empty for one fetched from
+	// its address.
+	File   string            `json:"file,omitempty"`
 	Header map[string]string `json:"header,omitempty"`
 	// Enabled says whether the kernel carries this subscription's nodes. A
 	// subscription that is off is not fetched, and its nodes are not

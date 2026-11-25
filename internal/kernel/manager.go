@@ -1,6 +1,7 @@
 package kernel
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -345,9 +346,6 @@ func (m *Manager) SaveSource(src Source, add bool) (Source, error) {
 	if err := CheckURL(src.URL); err != nil {
 		return Source{}, err
 	}
-	if src.URL == "" {
-		return Source{}, errors.New("a subscription needs the address its vendor gave you")
-	}
 	src.Exclude = words(src.Exclude)
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -359,6 +357,11 @@ func (m *Manager) SaveSource(src Source, add bool) (Source, error) {
 	}
 	subs := append([]Source(nil), s.Subscriptions...)
 	if add {
+		// an address is what a subscription is added with: a file of the
+		// user's own is ImportSource's, which has no address to give
+		if src.URL == "" {
+			return Source{}, errors.New("a subscription needs the address its vendor gave you")
+		}
 		taken := make(map[string]bool, len(s.Subscriptions))
 		for _, cur := range s.Subscriptions {
 			taken[cur.ID] = true
@@ -371,6 +374,15 @@ func (m *Manager) SaveSource(src Source, add bool) (Source, error) {
 			if subs[i].ID != src.ID {
 				continue
 			}
+			// a subscription read from an address keeps one, and a file has
+			// none to give: clearing the address leaves it as it was, the
+			// page's edit renaming it and changing its words
+			if src.URL == "" {
+				if subs[i].URL != "" {
+					return Source{}, errors.New("a subscription read from its address keeps one; a file of your own is imported instead")
+				}
+				src.File = subs[i].File
+			}
 			// the page says whether it is on; when it was last read is not
 			// the page's to say
 			src.Enabled, src.FetchedAt = subs[i].Enabled, subs[i].FetchedAt
@@ -379,6 +391,77 @@ func (m *Manager) SaveSource(src Source, add bool) (Source, error) {
 		if !found {
 			return Source{}, errors.New("that subscription isn't there")
 		}
+	}
+	s.Subscriptions = subs
+	if err := SaveState(s); err != nil {
+		return Source{}, err
+	}
+	m.state = s
+	return src, nil
+}
+
+// ImportSource makes a subscription of a document from a file of the user's
+// own — a Clash YAML, or a vendor's list of node links: it is kept as that
+// subscription's copy, parsed, and from then on it is a local one, with no
+// address to fetch (Refresh says why) and imported again to update it.
+//
+// src.ID empty adds one, named by the file and the moment so that two
+// imports of one file are two subscriptions, as two subscriptions of one
+// address are; an id imports over that local subscription, which keeps its
+// being on. A subscription fetched from an address is refused: its list is
+// its vendor's, not a file's.
+func (m *Manager) ImportSource(src Source, doc []byte) (Source, error) {
+	src.Name, src.URL, src.File = strings.TrimSpace(src.Name), "", strings.TrimSpace(src.File)
+	// a file written by a Windows editor may start with a byte order mark,
+	// which YAML reads as part of the first key
+	doc = bytes.TrimPrefix(doc, []byte("\xef\xbb\xbf"))
+	if len(doc) > maxSubscription {
+		return Source{}, fmt.Errorf("the file is more than %d MB", maxSubscription>>20)
+	}
+	sub, err := Parse(doc)
+	if err != nil {
+		// the page sends the file's name: a refusal should say which one
+		if src.File != "" {
+			return Source{}, fmt.Errorf("%s: %w", src.File, err)
+		}
+		return Source{}, fmt.Errorf("the file: %w", err)
+	}
+	src.Exclude = words(src.Exclude)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.state
+	if err := m.excludeHolds(s, src); err != nil {
+		return Source{}, err
+	}
+	subs := append([]Source(nil), s.Subscriptions...)
+	src.FetchedAt = time.Now()
+	if src.ID == "" {
+		taken := make(map[string]bool, len(s.Subscriptions))
+		for _, cur := range s.Subscriptions {
+			taken[cur.ID] = true
+		}
+		src.ID, src.Enabled = sourceID(src.File+"\x00"+src.Name+"\x00"+src.FetchedAt.Format(time.RFC3339Nano), taken), true
+		subs = append(subs, src)
+	} else {
+		found := false
+		for i := range subs {
+			if subs[i].ID != src.ID {
+				continue
+			}
+			if subs[i].URL != "" {
+				return Source{}, errors.New("that subscription is read from its address; a local file is a subscription of its own")
+			}
+			src.Enabled = subs[i].Enabled
+			subs[i], found = src, true
+		}
+		if !found {
+			return Source{}, errors.New("that subscription isn't there")
+		}
+	}
+	// the copy is written before the state that names it: a state pointing
+	// at a file that isn't there lists no node at all
+	if _, err := keepSubscription(src.ID, doc, sub); err != nil {
+		return Source{}, err
 	}
 	s.Subscriptions = subs
 	if err := SaveState(s); err != nil {
@@ -694,18 +777,30 @@ func (m *Manager) Refresh(ctx context.Context, id string) (*Plan, error) {
 	s := m.State()
 	var targets []Source
 	for _, src := range s.Subscriptions {
-		if src.Enabled && (id == "" || src.ID == id) {
-			targets = append(targets, src)
+		// a local file has nothing to fetch: it is the user's own, changed
+		// by importing it again (ImportSource)
+		if !src.Enabled || src.URL == "" || (id != "" && src.ID != id) {
+			continue
 		}
+		targets = append(targets, src)
 	}
 	if len(targets) == 0 {
 		if id != "" {
 			for _, src := range s.Subscriptions {
-				if src.ID == id {
-					return nil, errors.New("that subscription is turned off")
+				if src.ID != id {
+					continue
 				}
+				if src.URL == "" {
+					return nil, errors.New("a local file is imported again, not fetched")
+				}
+				return nil, errors.New("that subscription is turned off")
 			}
 			return nil, errors.New("that subscription isn't there")
+		}
+		for _, src := range s.Subscriptions {
+			if src.Enabled && src.URL == "" {
+				return nil, errors.New("a local file is imported again, not fetched")
+			}
 		}
 		return nil, errors.New("no subscription is turned on")
 	}
@@ -766,7 +861,8 @@ func (m *Manager) Refresh(ctx context.Context, id string) (*Plan, error) {
 func (m *Manager) Stale() bool {
 	s := m.State()
 	for _, src := range s.Subscriptions {
-		if !src.Enabled {
+		// a local file is never fetched, so it is never due one
+		if !src.Enabled || src.URL == "" {
 			continue
 		}
 		if src.FetchedAt.IsZero() || time.Since(src.FetchedAt) > fetchedEvery {

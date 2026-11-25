@@ -534,6 +534,63 @@ func TestSavingTheFirstSubscriptionEditsIt(t *testing.T) {
 	}
 }
 
+// TestALocalSubscriptionIsImported: a document from the user's own file is a
+// subscription with no address — kept as it was imported, listed from that
+// copy, never fetched, and imported again to change it.
+func TestALocalSubscriptionIsImported(t *testing.T) {
+	m := New()
+	// a test starts from a state of its own, whatever the one before wrote
+	if _, err := m.SetState(State{}); err != nil {
+		t.Fatal(err)
+	}
+	src, err := m.ImportSource(Source{Name: "mine", File: "sub.yaml"}, []byte(clashYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if src.ID == "" || src.URL != "" || !src.Enabled || src.File != "sub.yaml" || src.FetchedAt.IsZero() {
+		t.Fatalf("the imported subscription: %+v", src)
+	}
+	sub, err := Loaded(src.ID)
+	if err != nil || len(sub.Nodes) != 2 {
+		t.Fatalf("its kept copy: %v %+v", err, sub)
+	}
+	// it is never fetched: its update is another import
+	if _, err := m.Refresh(context.Background(), src.ID); err == nil || !strings.Contains(err.Error(), "imported again") {
+		t.Fatalf("a fetch of a local subscription: %v", err)
+	}
+	if m.Stale() {
+		t.Fatal("a local subscription is due a fetch")
+	}
+	// a file is the user's, not a vendor's: a subscription read from an
+	// address is not written over by one, and its own address can't be
+	// dropped to make it local
+	remote, err := m.SaveSource(Source{Name: "theirs", URL: "https://sub.example.com/x"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.SaveSource(Source{ID: remote.ID, Name: "theirs"}, false); err == nil {
+		t.Fatal("a subscription read from an address was made local")
+	}
+	if _, err := m.ImportSource(Source{ID: remote.ID}, []byte(clashYAML)); err == nil || !strings.Contains(err.Error(), "a local file") {
+		t.Fatalf("a file written over a fetched subscription: %v", err)
+	}
+	// importing it again under its id renames it and changes its nodes
+	again, err := m.ImportSource(Source{ID: src.ID, Name: "renamed", File: "sub2.yaml"}, []byte(strings.Replace(clashYAML, "JP Tokyo 01", "JP Tokyo 09", 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.ID != src.ID || again.URL != "" || again.Name != "renamed" || again.File != "sub2.yaml" {
+		t.Fatalf("the import again: %+v", again)
+	}
+	if sub, err = Loaded(src.ID); err != nil || len(sub.Nodes) != 2 || sub.Nodes[0].Name != "JP Tokyo 09" {
+		t.Fatalf("the copy imported again: %v %+v", err, sub)
+	}
+	// a file that isn't a subscription is refused, naming the file
+	if _, err := m.ImportSource(Source{Name: "junk", File: "not-a-sub.yaml"}, []byte("just a page of text")); err == nil || !strings.Contains(err.Error(), "not-a-sub.yaml") {
+		t.Fatalf("a file that isn't a subscription: %v", err)
+	}
+}
+
 // TestWordsKeepNodesOut is a subscription's words: a node whose name
 // contains one is carried by neither the kernel nor the list, and the rest
 // still are.

@@ -52,8 +52,9 @@ let pnSel = new Set();
 // the accounts and keys ticked, by provider and who: what "Set node" sets
 // one node for
 let pnAcctSel = new Set();
-// the subscription being added or edited: { id, name, url, ua, exclude },
-// nil when none is
+// the subscription being added or edited: { id, name, url, ua, exclude,
+// file, doc }, nil when none is. doc is what a file chosen in the form held,
+// which makes the form an import.
 let pnEditing = null;
 // the read a test's progress asks for
 let pnTimer = 0;
@@ -243,7 +244,7 @@ function pnSources(s) {
   const add = el("button", "text primary", t("Add"));
   add.type = "button";
   add.onclick = () => {
-    pnEditing = { id: null, name: "", url: "", ua: "", exclude: [] };
+    pnEditing = { id: null, name: "", url: "", ua: "", exclude: [], file: "", doc: "" };
     pnDraw();
   };
   head.append(add);
@@ -258,15 +259,18 @@ function pnSources(s) {
 
 // pnSourceRow is one subscription's line.
 function pnSourceRow(src) {
+  // a subscription imported from a file has no address: the file is what it
+  // is, and importing it again is how it is updated
+  const local = !src.url;
   const box = el("div", "pn-src" + (src.enabled ? "" : " off"));
   const row = el("div", "row");
-  row.append(el("div", "who", src.name || pnHost(src.url)));
-  const link = el("span", "sub pn-src-url", pnHost(src.url));
-  link.title = src.url;
+  row.append(el("div", "who", pnSourceName(src)));
+  const link = el("span", "sub pn-src-url", local ? t("Local file") : pnHost(src.url));
+  link.title = local ? src.file || "" : src.url;
   row.append(link);
   row.append(el("span", "pn-count", t("{n} listed", { n: src.nodes })));
   if (src.excluded) row.append(el("span", "sub pn-excluded", t("{n} excluded", { n: src.excluded })));
-  row.append(el("span", "sub", src.fetchedAt ? t("Last read {when}", { when: pnWhen(src.fetchedAt) }) : t("no read yet")));
+  row.append(el("span", "sub", src.fetchedAt ? t(local ? "Imported {when}" : "Last read {when}", { when: pnWhen(src.fetchedAt) }) : t("no read yet")));
   row.append(el("span", "grow"));
   const on = document.createElement("input");
   on.type = "checkbox";
@@ -280,11 +284,12 @@ function pnSourceRow(src) {
   update.type = "button";
   update.disabled = !src.enabled;
   update.onclick = () => pnWrite("nodes/subscription", { op: "refresh", id: src.id });
-  row.append(update);
+  // a file has nothing to fetch: its update is the form's import
+  if (!local) row.append(update);
   const edit = el("button", "text", t("Edit"));
   edit.type = "button";
   edit.onclick = () => {
-    pnEditing = { id: src.id, name: src.name || "", url: src.url || "", ua: src.header?.["User-Agent"] || "", exclude: src.exclude || [] };
+    pnEditing = { id: src.id, name: src.name || "", url: src.url || "", ua: src.header?.["User-Agent"] || "", exclude: src.exclude || [], file: src.file || "", doc: "" };
     pnDraw();
   };
   row.append(edit);
@@ -302,33 +307,64 @@ function pnSourceRow(src) {
 }
 
 // pnSourceForm is the form a subscription is added or edited in: its name,
-// its address, the user agent a vendor gates its list on, and the words
-// that keep nodes out.
+// its address or a file of the user's own, the user agent a vendor gates its
+// list on, and the words that keep nodes out.
 function pnSourceForm() {
   const box = el("div", "pn-form");
-  const name = input(pnEditing.name, t("a name to tell it from the others"));
-  name.oninput = () => (pnEditing.name = name.value);
-  const url = input(pnEditing.url, "https://example.com/clash/sub");
-  url.oninput = () => (pnEditing.url = url.value);
-  const ua = input(pnEditing.ua, t("user agent, if the vendor asks for one"));
-  ua.oninput = () => (pnEditing.ua = ua.value);
-  const ex = input((pnEditing.exclude || []).join(" "), t("e.g. ad, expired, 到期"));
-  ex.oninput = () => (pnEditing.exclude = pnWords(ex.value));
+  const editing = pnEditing;
+  // a local subscription is a file: it has no address, and importing
+  // another file is how it is replaced
+  const local = editing.id !== null && !editing.url;
+  const importing = !!editing.doc;
+  const fromFile = local || importing;
+  const name = input(editing.name, t("a name to tell it from the others"));
+  name.oninput = () => (editing.name = name.value);
+  const url = input(editing.url, "https://example.com/clash/sub");
+  url.oninput = () => (editing.url = url.value);
+  const ua = input(editing.ua, t("user agent, if the vendor asks for one"));
+  ua.oninput = () => (editing.ua = ua.value);
+  const ex = input((editing.exclude || []).join(" "), t("e.g. ad, expired, 到期"));
+  ex.oninput = () => (editing.exclude = pnWords(ex.value));
   box.append(...field(t("Name"), name));
-  box.append(...field(t("Address"), url));
-  box.append(...field(t("User agent"), ua, t("A Clash client's is sent by default; one here replaces it.")));
+  // the file is offered where a subscription is added and where a local one
+  // is edited: one read from an address is not made local this way
+  if (editing.id === null || local) {
+    box.append(...field(t("Local file"), pnFilePick(editing, name), t("A Clash YAML, or a list of node links: the file is the subscription, and importing it again is how it is updated.")));
+    if (editing.id === null && importing) {
+      const back = el("button", "text", t("Use an address instead"));
+      back.type = "button";
+      back.onclick = () => {
+        editing.doc = editing.file = "";
+        pnDraw();
+      };
+      box.append(back);
+    }
+  }
+  if (!fromFile) {
+    box.append(...field(t("Address"), url));
+    box.append(...field(t("User agent"), ua, t("A Clash client's is sent by default; one here replaces it.")));
+  }
   box.append(...field(t("Excluded node names"), ex, t("A node whose name contains any of these is carried by neither the kernel nor the list to pick from; empty keeps every node. It takes effect on Update now or a kernel restart.")));
-  const save = el("button", "text primary", t("Save and fetch"));
+  const save = el("button", "text primary", t(editing.doc ? "Import" : local ? "Save" : "Save and fetch"));
   save.type = "button";
   save.onclick = async () => {
-    const header = {};
-    const agent = ua.value.trim();
-    if (agent) header["User-Agent"] = agent;
-    const editing = pnEditing;
-    const done = await pnWrite("nodes/subscription", {
-      op: editing.id === null ? "add" : "save", id: editing.id || "", name: name.value.trim(), url: url.value.trim(), header,
-      exclude: pnWords(ex.value), fetch: true,
-    });
+    let done;
+    if (editing.doc) {
+      // the file's document is the subscription: its address and agent are
+      // not the page's to send
+      done = await pnWrite("nodes/subscription", {
+        op: "import", id: editing.id || "", name: name.value.trim(), file: editing.file || "", content: editing.doc,
+        exclude: pnWords(ex.value),
+      });
+    } else {
+      const header = {};
+      const agent = ua.value.trim();
+      if (agent) header["User-Agent"] = agent;
+      done = await pnWrite("nodes/subscription", {
+        op: editing.id === null ? "add" : "save", id: editing.id || "", name: name.value.trim(), url: url.value.trim(), header,
+        exclude: pnWords(ex.value), fetch: true,
+      });
+    }
     // a save the manager refused (an address that isn't http, a word that
     // names a node with a port) keeps the form, with what was typed
     if (done) pnEditing = null;
@@ -343,6 +379,36 @@ function pnSourceForm() {
   const buttons = el("div", "row pn-form-buttons");
   buttons.append(save, cancel);
   box.append(buttons);
+  return box;
+}
+
+// pnFilePick is the row a subscription's file is chosen in: the file is read
+// here, in the page, and sent with the form — a Clash YAML or a list of node
+// links, its name standing in for the subscription's until one is given.
+function pnFilePick(editing, name) {
+  const box = el("div", "row pn-file");
+  const pick = document.createElement("input");
+  pick.type = "file";
+  pick.accept = ".yaml,.yml,.conf,.txt,.json";
+  pick.hidden = true;
+  pick.onchange = async () => {
+    const f = pick.files?.[0];
+    if (!f) return;
+    if (f.size > 8 << 20) {
+      status(t("The file is more than {n} MB", { n: 8 }), "err");
+      return;
+    }
+    editing.doc = await f.text();
+    editing.file = f.name;
+    if (!String(name.value || "").trim()) editing.name = f.name.replace(/\.[^.]+$/, "");
+    pnDraw();
+  };
+  const choose = el("button", "text", t(editing.file ? "Use another file" : "Choose the file"));
+  choose.type = "button";
+  choose.onclick = () => pick.click();
+  // the input stays in the page: a picker opened from one that is not
+  // attached is refused by some browsers
+  box.append(choose, el("span", "sub", editing.file || t("No file chosen yet")), pick);
   return box;
 }
 
@@ -382,11 +448,11 @@ function pnNodes(s) {
     // which subscription's nodes are drawn: two vendors' lists together are
     // a hundred rows, and a word of one keeps its own out
     const only = subs.find((x) => x.id === pnSubFilter) || null;
-    const pick = el("button", "text pn-subpick", only ? (only.name || pnHost(only.url)) : t("All subscriptions"));
+    const pick = el("button", "text pn-subpick", only ? pnSourceName(only) : t("All subscriptions"));
     pick.type = "button";
     pick.onclick = () => {
       const opts = [{ v: "*", name: t("All subscriptions"), literalName: true, note: "" }];
-      for (const x of subs) opts.push({ v: x.id, name: x.name || pnHost(x.url), literalName: true, note: t("{n} listed", { n: x.nodes }) });
+      for (const x of subs) opts.push({ v: x.id, name: pnSourceName(x), literalName: true, note: t("{n} listed", { n: x.nodes }) });
       openProtoMenu(pick, opts, pnSubFilter, (v) => {
         pnSubFilter = v;
         pnDraw();
@@ -463,9 +529,10 @@ function pnNodes(s) {
   cols.append(el("span", "pn-hbtn", t("Port")), el("span", "pn-num", t("In use")), el("span", "", t("Enabled")));
   cols.append(el("span", "pn-num", t("Delay")), el("span", "pn-hbtn", t("Test")));
   list.append(cols);
-  // how many accounts and keys go out through each node, by its pick
-  const use = {};
-  for (const b of s.binds || []) use[(b.sub || "") + "\n" + b.node] = (use[(b.sub || "") + "\n" + b.node] || 0) + 1;
+  // how many accounts and keys go out through each node: the ones bound to
+  // it, and the ones with no node of their own under a provider whose own
+  // row goes out through it
+  const use = pnUseCounts(s);
   for (const n of nodes) list.append(pnNodeRow(s, n, subs, use));
   box.append(list);
   pnChainWheel(list);
@@ -508,7 +575,7 @@ function pnNodeMatch(n, tab) {
 // doesn't say which one goes out through a port.
 function pnNodeLabel(n, subs) {
   const src = (subs || []).find((x) => x.id === n.sub);
-  const name = (src && (src.name || pnHost(src.url))) || "";
+  const name = src ? pnSourceName(src) : "";
   return name ? name + " · " + n.name : n.name;
 }
 
@@ -773,10 +840,12 @@ function pnBind(s) {
   };
   head.append(batch);
   box.append(head);
-  box.append(el("div", "hint", t("Each account and key below goes out through the node it is given; a provider's own proxy is on its Proxy row in its editor. Tick them to set one node for all of them.")));
+  box.append(el("div", "hint", t("Each account and key below goes out through the node it is given, or its provider's own row when it has none. A provider's row is set here too; its Proxy line in its editor shows it. Tick them to set one node for all of them.")));
   if (!shown.length) box.append(el("div", "hint", t("No account or key matches these filters.")));
   // the rows under the provider they belong to: two providers' accounts are
-  // two kinds of account, and a name alone doesn't say which
+  // two kinds of account, and a name alone doesn't say which. The provider's
+  // own row goes first: its accounts and keys with no node of their own go
+  // out through it
   for (const p of providersOf) {
     const mine = shown.filter((r) => r.p.id === p.id);
     if (!mine.length) continue;
@@ -785,6 +854,7 @@ function pnBind(s) {
     name.append(el("span", "who", p.name || p.id));
     name.append(el("span", "sub", t("{n} accounts and keys", { n: mine.length })));
     group.append(name);
+    group.append(pnOwnRow(p, picked));
     for (const r of mine) group.append(pnBindRow(s, r));
     box.append(group);
   }
@@ -870,6 +940,97 @@ function pnBindRow(s, r) {
   return row;
 }
 
+// pnOwnRow is the provider's own row: the Proxy line its editor shows, set
+// here to a node the kernel carries. The accounts and keys under it with no
+// node of their own go out through it, so its row sits with theirs.
+function pnOwnRow(provider, picked) {
+  const row = el("div", "row pn-bind pn-own");
+  row.append(el("span", "who", t("Provider's proxy")));
+  row.append(pnProviderPick(provider, picked));
+  return row;
+}
+
+// pnProviderPick is the button that gives a provider's own row a node: the
+// node it goes out through, or the row's own choice when that isn't a node
+// (the settings' proxy, a saved one, or a proxy typed in its editor).
+function pnProviderPick(provider, picked) {
+  const node = pnOwnNode(provider, picked);
+  const btn = el("button", "field pn-node-pick pn-prov-pick", node ? pnNodeLabel(node, pnState.subscriptions) : pnOwnProxyLabel(provider.proxy));
+  btn.type = "button";
+  btn.title = node
+    ? t("Its own row goes out through this node")
+    : t("Its own row, as its Proxy line in its editor has it");
+  btn.onclick = () => {
+    const opts = [
+      { v: "", name: t("Global proxy"), literalName: true, note: "" },
+      ...picked.map((n) => ({ v: pnKey(n), name: pnNodeLabel(n, pnState.subscriptions), literalName: true, note: n.address })),
+    ];
+    openProtoMenu(btn, opts, node ? pnKey(node) : "", (v) => {
+      pnProviderTo(provider, picked.find((n) => pnKey(n) === v) || null);
+    }, "The node the provider's own row goes out through");
+  };
+  return btn;
+}
+
+// pnOwnNode is the node a provider's own row goes out through: the picked
+// node whose address its Proxy line holds, or nil when the row is not a
+// node's port.
+function pnOwnNode(provider, picked) {
+  const raw = String(provider.proxy || "").trim().toLowerCase();
+  if (!raw) return null;
+  return picked.find((n) => String(n.address || "").toLowerCase() === raw) || null;
+}
+
+// pnOwnProxyLabel is a provider's own row as the page says it when it isn't
+// a node's port: the words its editor's Proxy line uses.
+function pnOwnProxyLabel(proxy) {
+  const v = String(proxy || "").trim();
+  if (!v) return t("Global proxy");
+  if (v === "direct") return t("Direct");
+  if (v.startsWith("@")) return t("Saved");
+  return t("Custom");
+}
+
+// pnUseCounts is how many accounts and keys go out through each node, by its
+// pick: the ones bound to it, and the ones with no node of their own under a
+// provider whose own row goes out through it.
+function pnUseCounts(s) {
+  const use = {};
+  const add = (n) => {
+    const k = pnKey(n);
+    use[k] = (use[k] || 0) + 1;
+  };
+  for (const b of s.binds || []) add({ sub: b.sub || "", name: b.node });
+  const picked = (s.nodes || []).filter((n) => n.picked && n.address);
+  for (const r of pnAccountRows(s)) {
+    if (r.bindNode || r.current) continue;
+    const at = pnOwnNode(r.p, picked);
+    if (at) add(at);
+  }
+  return use;
+}
+
+// pnProviderTo sets a provider's own row to a node, or back to the settings'
+// proxy: the same write its editor's Proxy line makes. The accounts are this
+// page's own copy, so they are read again after the write.
+async function pnProviderTo(provider, node) {
+  if (pnBusy) return;
+  pnBusy = true;
+  let done = false;
+  try {
+    const next = await api("nodes/provider", { provider: provider.id, sub: node ? node.sub : "", node: node ? node.name : "" });
+    if (next && typeof next === "object") pnState = next;
+    status(t("Saved"), "ok");
+    done = true;
+  } catch (e) {
+    status(e.message || String(e), "err");
+  } finally {
+    pnBusy = false;
+  }
+  if (done) await pnLoadProviders(true);
+  pnDraw();
+}
+
 // pnBindTo binds the rows given (one, or the ones ticked) to a node, or
 // back to the provider's; the accounts are this page's own copy, so they are
 // read again after the write. The write's answer is the page's state, binds
@@ -915,6 +1076,12 @@ function pnPickBody(n) {
 function pnHost(url) {
   const m = String(url || "").match(/^[a-z]+:\/\/([^/?#]+)/i);
   return m ? m[1] : String(url || "");
+}
+
+// pnSourceName is a subscription as the page names it: what the user called
+// it, the file it was imported from, or its host until it has a name.
+function pnSourceName(src) {
+  return src.name || src.file || pnHost(src.url) || t("Local file");
 }
 
 // pnWhen is a timestamp as the window says a time.

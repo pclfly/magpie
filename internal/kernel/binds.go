@@ -18,6 +18,13 @@ var AccountProxyWrite func(b Bind, addr string) error
 // alone).
 var ErrNoWriter = errors.New("no providers' file to write a bind to")
 
+// ProviderProxyWrite is a provider's own row set: the proxy its requests go
+// through when the account or key has none of its own — the Proxy line its
+// editor shows. A node's address is written there as the editor's Custom
+// would be; "" puts the provider back on the settings' proxy. nil when
+// magpie's providers aren't there.
+var ProviderProxyWrite func(id, addr string) error
+
 // NodeForAddress is the pick whose port addr is, and whether the running
 // kernel listens there: what a sign-in through a node is kept as, so the
 // account follows that node when the port it is given moves.

@@ -221,6 +221,90 @@ func TestANodesBindAnswersTheDrawing(t *testing.T) {
 	}
 }
 
+// TestANodesProviderGetsANode: the provider's own row — the Proxy line its
+// editor shows — set to a node's port, and back to the settings' proxy. The
+// accounts and keys with no node of their own go through it, and the row is
+// the provider's, never an account's.
+func TestANodesProviderGetsANode(t *testing.T) {
+	stub := t.TempDir() + "/mihomo"
+	if err := os.WriteFile(stub, []byte("stub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(kernel.StubForTest(stub))
+	srv := aNodesVendor(t, aClashList)
+	t.Cleanup(func() { os.Remove(kernel.KeptPath("")) })
+	if _, err := kernel.Fetch(context.Background(), "", srv.URL, nil); err != nil {
+		t.Fatal(err)
+	}
+	m := aNodesManager(t)
+	if _, err := m.SetState(kernel.State{
+		Subscriptions: []kernel.Source{{ID: "", URL: srv.URL, Enabled: true, FetchedAt: time.Now()}},
+		Picks:         []kernel.Pick{{Node: "JP Tokyo 01"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	saveProvider(t, provider.Provider{ID: "relay", Chat: "https://relay.example.com/v1", Key: "sk-test"})
+	_, post := theNodes(t)
+	// with the kernel down there is no port to write: the row would send
+	// every request of the provider's accounts nowhere
+	if w := post("/api/nodes/provider", `{"provider":"relay","node":"JP Tokyo 01"}`); w.Code == http.StatusOK {
+		t.Fatalf("a provider given a node with no kernel: %d %s", w.Code, w.Body)
+	}
+	if st := nodesStateOf(t, post("/api/nodes/kernel", `{"action":"start"}`)); !st.Running {
+		t.Fatalf("the kernel: %s", st.Error)
+	}
+	// the answer is the drawing, not the row alone: the page takes every
+	// write's answer as its state
+	st := nodesStateOf(t, post("/api/nodes/provider", `{"provider":"relay","node":"JP Tokyo 01"}`))
+	if !st.Running || len(st.Nodes) != 2 {
+		t.Fatalf("a provider's row answered %+v, not the drawing", st)
+	}
+	p, err := provider.Find("relay")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(p.Proxy, "http://127.0.0.1:") {
+		t.Fatalf("the provider's Proxy is %q", p.Proxy)
+	}
+	if len(p.AccountProxies) != 0 {
+		t.Fatalf("the row was written as an account's: %v", p.AccountProxies)
+	}
+	// the address is the port the plan gives the node, so the row goes out
+	// through the node the page names
+	var port string
+	for _, n := range st.Nodes {
+		if n.Name == "JP Tokyo 01" {
+			port = n.Address
+		}
+	}
+	if port == "" || p.Proxy != port {
+		t.Fatalf("the row is %q, the node's port %q", p.Proxy, port)
+	}
+	// back to the settings' proxy: the row is the provider's own again
+	st = nodesStateOf(t, post("/api/nodes/provider", `{"provider":"relay","node":""}`))
+	if !st.Running {
+		t.Fatal("the kernel isn't running after the row went back")
+	}
+	p, err = provider.Find("relay")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Proxy != "" {
+		t.Fatalf("the row is %q after going back", p.Proxy)
+	}
+	// a provider that isn't there is refused and named
+	if w := post("/api/nodes/provider", `{"provider":"nosuch","node":"JP Tokyo 01"}`); w.Code == http.StatusOK {
+		t.Fatalf("a row for a provider that isn't there: %d %s", w.Code, w.Body)
+	} else if !strings.Contains(w.Body.String(), "nosuch") {
+		t.Fatalf("the refusal doesn't name it: %s", w.Body)
+	}
+	// a node the plan doesn't carry is refused: its address would be a port
+	// nothing listens on
+	if w := post("/api/nodes/provider", `{"provider":"relay","node":"US LA 02"}`); w.Code == http.StatusOK {
+		t.Fatalf("a row set to an unpicked node: %d %s", w.Code, w.Body)
+	}
+}
+
 // a subscription that isn't http(s) is refused before it is saved.
 func TestANodesSubscriptionMustBeHTTP(t *testing.T) {
 	m := aNodesManager(t)
@@ -263,6 +347,51 @@ func TestANodesSubscriptionIsEditedAndDeleted(t *testing.T) {
 	st = nodesStateOf(t, post("/api/nodes/subscription", `{"op":"delete","id":"`+id+`"}`))
 	if len(st.Subscriptions) != 0 {
 		t.Fatalf("the deleted subscription is still there: %+v", st.Subscriptions)
+	}
+}
+
+// TestANodesImportsALocalFile: a subscription added from a file of the
+// user's own, with no address — listed from what it held, never fetched, and
+// edited as a local one.
+func TestANodesImportsALocalFile(t *testing.T) {
+	aNodesManager(t)
+	_, post := theNodes(t)
+	const doc = "proxies:\n  - name: JP Tokyo 01\n    type: ss\n    server: jp.example.com\n    port: 443\n    cipher: aes-128-gcm\n    password: pw\n"
+	body, err := json.Marshal(map[string]string{"op": "import", "name": "mine", "file": "sub.yaml", "content": doc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := nodesStateOf(t, post("/api/nodes/subscription", string(body)))
+	if len(st.Subscriptions) != 1 {
+		t.Fatalf("the imported subscription: %+v", st.Subscriptions)
+	}
+	src := st.Subscriptions[0]
+	if src.ID == "" || src.URL != "" || src.File != "sub.yaml" || src.Name != "mine" || !src.Enabled || src.Nodes != 1 {
+		t.Fatalf("the imported subscription: %+v", src)
+	}
+	// a local file is never fetched, and the page is told why rather than
+	// shown a vendor's refusal
+	st = nodesStateOf(t, post("/api/nodes/subscription", `{"op":"refresh","id":"`+src.ID+`"}`))
+	if !strings.Contains(st.Error, "imported again") {
+		t.Fatalf("a fetch of a local subscription: %q", st.Error)
+	}
+	// editing it changes its name and words, not that it is a file
+	st = nodesStateOf(t, post("/api/nodes/subscription", `{"op":"save","id":"`+src.ID+`","name":"renamed","exclude":["JP"]}`))
+	src = st.Subscriptions[0]
+	if src.Name != "renamed" || src.URL != "" || src.File != "sub.yaml" || src.Excluded != 1 {
+		t.Fatalf("the edited local subscription: %+v", src)
+	}
+	// a file that isn't a subscription is refused, naming the file
+	bad, err := json.Marshal(map[string]string{"op": "import", "file": "not-a-sub.yaml", "content": "just a page of text"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := post("/api/nodes/subscription", string(bad))
+	if w.Code == http.StatusOK {
+		t.Fatalf("a file that isn't a subscription: %d %s", w.Code, w.Body)
+	}
+	if !strings.Contains(w.Body.String(), "not-a-sub.yaml") {
+		t.Fatalf("the refusal doesn't say the file: %s", w.Body)
 	}
 }
 

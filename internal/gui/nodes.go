@@ -29,6 +29,11 @@ import (
 // its longest, so this holds several thousand in one write.
 const maxBindBody = 1 << 20
 
+// maxImportBody is the largest body a subscription's write takes: an import
+// sends a document the user picked, which the kernel keeps at 8 MiB, and
+// JSON writes a newline — half a YAML file — as two bytes.
+const maxImportBody = 24 << 20
+
 // nodesState is what the page draws: the subscriptions, their nodes and
 // the kernel.
 type nodesState struct {
@@ -265,6 +270,32 @@ func nodesRoutes(mux *http.ServeMux) {
 		}
 		writeJSON(rw, nodesDrawing(m, nil, ""))
 	})
+	// the provider's own row: the Proxy line its editor shows, set to a node
+	// the kernel carries, or back to the settings' proxy. The accounts and
+	// keys with no node of their own go through it
+	mux.HandleFunc("POST /api/nodes/provider", func(rw http.ResponseWriter, r *http.Request) {
+		m, err := kernel.Served()
+		if err != nil {
+			fail(rw, err)
+			return
+		}
+		var in struct {
+			Provider string `json:"provider"`
+			// Sub and Node name the node the provider goes out through; no
+			// node is the provider's own row again (the settings' proxy)
+			Sub  string `json:"sub"`
+			Node string `json:"node"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 4<<10)).Decode(&in); err != nil {
+			fail(rw, err)
+			return
+		}
+		if err := bindProvider(m, in.Provider, in.Sub, in.Node); err != nil {
+			fail(rw, err)
+			return
+		}
+		writeJSON(rw, nodesDrawing(m, nil, ""))
+	})
 	// the delay through the nodes the page picked, measured in the
 	// background: the page reads /api/nodes again while it runs, and each
 	// node's answer lands as it comes
@@ -316,8 +347,16 @@ func handleNodesSubscription(rw http.ResponseWriter, r *http.Request) {
 		// Fetch reads it now, after it is saved: what the page's Save and
 		// fetch does, and an edit does too
 		Fetch bool `json:"fetch"`
+		// File and Content are an import's: the name of the user's file and
+		// what it held, a Clash document or a list of node links. Content is
+		// the document itself, sent as text since it is one.
+		File    string `json:"file"`
+		Content string `json:"content"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, 64<<10)).Decode(&in); err != nil {
+	// a document is a request of its own size, and JSON spells a newline as
+	// two bytes: the kernel keeps 8 MiB at most, and this leaves room for the
+	// rest of the request
+	if err := json.NewDecoder(http.MaxBytesReader(rw, r.Body, maxImportBody)).Decode(&in); err != nil {
 		fail(rw, err)
 		return
 	}
@@ -333,6 +372,15 @@ func handleNodesSubscription(rw http.ResponseWriter, r *http.Request) {
 			return
 		}
 		plan, err := m.Refresh(r.Context(), src.ID)
+		writeJSON(rw, nodesDrawing(m, plan, said(err)))
+	case "import":
+		if _, err := m.ImportSource(kernel.Source{ID: in.ID, Name: in.Name, File: in.File, Exclude: in.Exclude}, []byte(in.Content)); err != nil {
+			fail(rw, err)
+			return
+		}
+		// the nodes it lists are carried now: a kernel that is running starts
+		// again on them, as it does for a subscription turned on
+		plan, err := m.Reload(r.Context())
 		writeJSON(rw, nodesDrawing(m, plan, said(err)))
 	case "refresh":
 		plan, err := m.Refresh(r.Context(), in.ID)
@@ -352,7 +400,7 @@ func handleNodesSubscription(rw http.ResponseWriter, r *http.Request) {
 		plan, err := m.Reload(r.Context())
 		writeJSON(rw, nodesDrawing(m, plan, said(err)))
 	default:
-		fail(rw, errors.New("a subscription's op is save, delete, enable or refresh"))
+		fail(rw, errors.New("a subscription's op is save, import, delete, enable or refresh"))
 	}
 }
 
@@ -405,6 +453,37 @@ func bindNode(m *kernel.Manager, id, user, key, sub, node string) error {
 		return err
 	}
 	return nil
+}
+
+// bindProvider sets a provider's own row — the Proxy line its editor shows —
+// to a node's port, or back to the settings' proxy with no node. The accounts
+// and keys with no node of their own go through it. What is written is the
+// address the running plan gives that node, as the editor's Custom would be:
+// the row is the provider's, so a port its vendor moved is set again from the
+// page rather than followed by a bind.
+func bindProvider(m *kernel.Manager, id, sub, node string) error {
+	if _, err := provider.Find(id); err != nil {
+		return err
+	}
+	addr := ""
+	if node != "" {
+		plan := m.Running()
+		if plan == nil {
+			return errors.New("start the kernel before giving a provider a node")
+		}
+		b, ok := plan.BindingFor(sub, node)
+		if !ok {
+			return errors.New("the node " + node + " isn't picked, or the kernel isn't running on it")
+		}
+		if err := settings.CheckProxy(b.ProxyAddress()); err != nil {
+			return err
+		}
+		addr = b.ProxyAddress()
+	}
+	if kernel.ProviderProxyWrite == nil {
+		return kernel.ErrNoWriter
+	}
+	return kernel.ProviderProxyWrite(id, addr)
 }
 
 // withAccountProxy is m with user's proxy set to addr, or taken out when

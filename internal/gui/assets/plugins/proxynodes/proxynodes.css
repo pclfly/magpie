@@ -41,6 +41,12 @@
 .pn .pn-bind { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
 .pn .pn-bind .who { flex: 0 1 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pn .pn-node-pick { flex: 0 1 420px; text-align: left; }
+/* the provider's own row: its Proxy line, set here as well. The label
+   takes the room a tick and a name take, so the picker sits under the
+   accounts' own */
+.pn .pn-own { padding: 2px 0 3px; }
+.pn .pn-own .who { flex: 0 0 auto; opacity: 0.85; }
+.pn .pn-own .pn-prov-pick { flex: 0 1 340px; text-align: left; }
 .pn label.row { display: flex; align-items: center; gap: 8px; }
 .pn .hint.warn { color: var(--warn, #b45309); }
 
@@ -57,6 +63,9 @@
 /* the form a subscription is added or edited in */
 .pn .pn-form { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 8px; }
 .pn .pn-form-buttons { margin-top: 8px; gap: 8px; }
+/* the file a local subscription is: the button that picks it, then its name */
+.pn .pn-file { gap: 8px; align-items: center; }
+.pn .pn-file .sub { overflow-wrap: anywhere; }
 
 /* one node's last test: a number, dimmed when it is old, or the word for a
    node that failed */

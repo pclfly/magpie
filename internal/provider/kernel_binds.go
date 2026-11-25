@@ -17,6 +17,29 @@ import (
 func init() {
 	kernel.AccountProxyWrite = writeAccountProxy
 	kernel.AccountProxies = accountProxies
+	kernel.ProviderProxyWrite = writeProviderProxy
+}
+
+// writeProviderProxy is kernel.ProviderProxyWrite: a provider's own row set
+// to addr — the Proxy line its editor shows, which its accounts and keys go
+// through when they have none of their own — or back to the settings' proxy
+// with "". A node's address is written here as the editor's Custom would be,
+// so the row and the page say the same thing.
+func writeProviderProxy(id, addr string) error {
+	p, err := Find(id)
+	if err != nil {
+		return err
+	}
+	p.Proxy = strings.TrimSpace(addr)
+	if err := Save(*p); err != nil {
+		return err
+	}
+	// Claude Code's settings.json holds the address, never the choice: a
+	// provider's row set here is written there as the editor's save does
+	if p.Account != nil && p.Account.Agent == "claude" {
+		ProxyEdited()
+	}
+	return nil
 }
 
 // writeAccountProxy is kernel.AccountProxyWrite: the account's or key's
