@@ -13,6 +13,8 @@ Some built-in subscriptions are deprecated and have community plugins that provi
 | GUI | Present available subscriptions, migration state, and plugin sign-in | [`app.js`](../../internal/gui/assets/app.js) |
 | Community plugin | Implement the moved subscription's upstream behavior | [magpie-community/plugins](https://github.com/magpie-community/plugins), `packages/<name>` |
 
+A plugin's usage is read in [`plugin_usage.go`](../../internal/provider/plugin_usage.go) and its sign-in in [`pluginsignin.go`](../../internal/provider/pluginsignin.go); neither reads the other's store, so a change to one leaves the other's path alone.
+
 The `movers` map assembled in `internal/provider/migrate*.go` is the authoritative subscription-to-plugin mapping. Each mover's `min` is the minimum plugin version required by magpie. The list of moved subscriptions in [AGENTS.md](../../AGENTS.md#built-in-subscriptions-that-a-plugin-serves) is a contributor lookup; confirm the mapping in source when changing it.
 
 ## Ownership and runtime paths
