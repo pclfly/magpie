@@ -97,4 +97,12 @@
 .pn .pn-group:first-of-type { border-top: 0; margin-top: 0; }
 .pn .pn-provider { display: flex; align-items: center; gap: 8px; padding: 2px 0 4px; font-weight: 600; }
 .pn .pn-provider .who { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the head is the button that folds a provider's accounts away: the whole
+   row answers a click, and the chevron turns the way a fold's does
+   elsewhere in the window (app.css's .fold) */
+.pn .pn-prov-head { width: 100%; margin: 0; padding: 2px 0 4px; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-align: left; cursor: pointer; border-radius: 6px; }
+.pn .pn-prov-head:hover { color: var(--fg); }
+.pn .pn-prov-head > svg { flex: none; color: var(--faint); transform: rotate(90deg); transition: transform .15s ease-out; }
+.pn .pn-prov-head[aria-expanded="false"] > svg { transform: none; }
+@media (prefers-reduced-motion: reduce) { .pn .pn-prov-head > svg { transition: none; } }
 .pn .pn-bind .who { flex: 0 1 200px; }

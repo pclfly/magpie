@@ -68,6 +68,13 @@ let pnProv = null;
 // that one alone.
 let pnSubFilter = "*";
 let pnProvFilter = "*";
+// the providers whose accounts the reader has folded or unfolded by hand, by
+// provider id: one with five or more accounts starts folded, so a vendor's
+// twenty rows don't bury the next provider. An id missing here is the
+// default, which is what a page read again keeps to.
+let pnProvOpen = new Map();
+// from how many accounts a provider's own list starts folded away
+const PN_FOLD = 5;
 // which nodes the list shows: all, the ones whose last test passed (ok), the
 // ones it failed (failed), the carried ones (on) or the turned-off and
 // filtered ones (off)
@@ -849,13 +856,29 @@ function pnBind(s) {
   for (const p of providersOf) {
     const mine = shown.filter((r) => r.p.id === p.id);
     if (!mine.length) continue;
-    const group = el("div", "pn-group");
-    const name = el("div", "pn-provider");
+    // a provider with five or more accounts starts folded, and a click on its
+    // head shows them or puts them away. Its own row stays above them either
+    // way: a provider's proxy is the provider's, not an account's.
+    const open = pnProvOpen.has(p.id) ? pnProvOpen.get(p.id) : mine.length < PN_FOLD;
+    const group = el("div", "pn-group" + (open ? "" : " shut"));
+    const name = el("button", "pn-provider pn-prov-head");
+    name.type = "button";
+    name.dataset.prov = p.id;
+    name.setAttribute("aria-expanded", String(open));
+    name.title = open ? t("Click to hide its accounts") : t("Click to show its accounts");
+    name.append(svg(CHEV_R, 11, 1.6));
     name.append(el("span", "who", p.name || p.id));
     name.append(el("span", "sub", t("{n} accounts and keys", { n: mine.length })));
+    name.onclick = () => {
+      pnProvOpen.set(p.id, !open);
+      pnDraw();
+      // the head is drawn again: the focus stays where the reader clicked
+      const again = [...document.querySelectorAll("#pnBind .pn-prov-head")].find((b) => b.dataset.prov === p.id);
+      if (again) again.focus({ preventScroll: true });
+    };
     group.append(name);
     group.append(pnOwnRow(p, picked));
-    for (const r of mine) group.append(pnBindRow(s, r));
+    if (open) for (const r of mine) group.append(pnBindRow(s, r));
     box.append(group);
   }
 }

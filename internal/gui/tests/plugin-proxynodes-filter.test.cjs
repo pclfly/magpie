@@ -94,7 +94,9 @@ function serve(lang, posts, binds) {
   };
 }
 
-const rowsOf = (page) => page.locator("#pnBind .pn-bind .who");
+// the accounts and keys alone: a provider's own row is a .pn-bind too,
+// and it is the provider's proxy, not one of its accounts (2026-11-28)
+const rowsOf = (page) => page.locator("#pnBind .pn-bind:not(.pn-own) .who");
 const pickOf = (page, user) => page.locator("#pnBind .pn-bind", { hasText: user }).locator(".pn-node-pick");
 
 for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium", "webkit"])) {
@@ -127,7 +129,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const allNodes = await say("All nodes");
         const ownProxy = await say("Provider's proxy");
         const showRows = async (n) => page.waitForFunction(
-          ([n]) => document.querySelectorAll("#pnBind .pn-bind .who").length === Number(n),
+          ([n]) => document.querySelectorAll("#pnBind .pn-bind:not(.pn-own) .who").length === Number(n),
           [n],
         );
         // every account to begin with, under the filter the page opens on

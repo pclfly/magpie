@@ -98,6 +98,8 @@ magpie.strings({
     "No node has a port yet: give one a port above, and an account can go out through it.": "还没有节点分到端口：在上面给一个节点分配端口，账号就能走它出去。",
     "The node it goes out through": "它走的节点",
     "its proxy is {proxy}": "它的代理是 {proxy}",
+    "Click to show its accounts": "点击展开它的账号",
+    "Click to hide its accounts": "点击收起它的账号",
   },
   "zh-TW": {
     "A port whose node stops answering is moved onto a node that answers, the fastest of them, so the accounts bound to it keep going out; Move back puts it home.": "節點不再回應時，它的埠會自動挪到一個能連通的節點上（延遲最低的那個），綁在該埠上的帳號照常出去；「移回」可以把埠挪回來。",
@@ -190,6 +192,8 @@ magpie.strings({
     "No node has a port yet: give one a port above, and an account can go out through it.": "還沒有節點分到埠：在上面給一個節點分配埠，帳號就能走它出去。",
     "The node it goes out through": "它走的節點",
     "its proxy is {proxy}": "它的代理是 {proxy}",
+    "Click to show its accounts": "點擊展開它的帳號",
+    "Click to hide its accounts": "點擊收起它的帳號",
   },
   ja: {
     "A port whose node stops answering is moved onto a node that answers, the fastest of them, so the accounts bound to it keep going out; Move back puts it home.": "ノードが応答しなくなると、そのポートは応答するノード（最も速いもの）へ自動で移り、そこに紐づいたアカウントはそのまま出られます。「戻す」で元に戻せます。",
@@ -282,6 +286,8 @@ magpie.strings({
     "No node has a port yet: give one a port above, and an account can go out through it.": "ポートを持つノードがまだありません。上でノードにポートを与えると、アカウントがそこから出られます。",
     "The node it goes out through": "どのノードから出るか",
     "its proxy is {proxy}": "そのプロキシは {proxy}",
+    "Click to show its accounts": "クリックでアカウントを表示",
+    "Click to hide its accounts": "クリックでアカウントを折りたたむ",
   },
   de: {
     "A port whose node stops answering is moved onto a node that answers, the fastest of them, so the accounts bound to it keep going out; Move back puts it home.": "Antwortet der Knoten eines Ports nicht mehr, wandert der Port auf einen antwortenden Knoten (den schnellsten), die daran gebundenen Konten laufen weiter; Zurückbewegen legt ihn zurück.",
@@ -374,5 +380,7 @@ magpie.strings({
     "No node has a port yet: give one a port above, and an account can go out through it.": "Noch kein Knoten hat einen Port: oben einem einen Port geben, dann kann ein Konto darüber hinaus.",
     "The node it goes out through": "Der Knoten, über den es hinausgeht",
     "its proxy is {proxy}": "sein Proxy ist {proxy}",
+    "Click to show its accounts": "Klicken, um seine Konten anzuzeigen",
+    "Click to hide its accounts": "Klicken, um seine Konten einzuklappen",
   },
 });
