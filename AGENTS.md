@@ -1,5 +1,37 @@
 # Notes for coding agents
 
+This tree is a local build of `yetone/magpie` that also carries the Proxy
+nodes work: it is not pushed upstream, and the two sections after this one
+are local. Everything else applies to any change here.
+
+## Secrets, commits and forking
+
+Before a commit, and before forking or publishing this tree, confirm the
+change carries no key, password, token or runtime data: a credentials file
+(`auth.json`, `migrations.json`, `plugin-auth.json`), a node or
+subscription URL, a database, a log, a settings or config copy from a real
+machine, a built `magpie.exe`. Take it out of the change, and out of the
+history, before going on.
+
+A merge result is pushed only after that check and the regression checks in
+the [code standards](docs/code-standards.md#secrets-and-runtime-data) pass
+at the pushed head: `gofmt -l` on the changed files, `go vet ./...`,
+`go build`, `go test -tags nogui ./...`, and the GUI suite when
+`internal/gui/assets` changed. The commit body says what was run.
+
+## Local build and sync
+
+`start.bat` builds and runs the gateway (`127.0.0.1:3425`) and the web page
+(`127.0.0.1:3430`);
+`CGO_ENABLED=0 go build -tags nogui -trimpath -ldflags="-s -w" -o magpie.exe .`
+builds the binary alone. `magpie.exe` and `magpie.exe~` are never
+committed. Stop `magpie.exe` before a sync or a rebuild, since it holds the
+binary and the index lock: `git fetch origin`, then `git rebase origin/main`.
+The local Proxy nodes code (`internal/kernel`, `plugins/proxynodes`,
+`internal/gui/nodes.go`, `internal/gui/assets/plugins/proxynodes`) and the
+local app.js budget in `internal/gui/core_budget_test.go` must survive the
+rebase.
+
 ## Subsystem design and review
 
 Before changing a documented subsystem, read its
@@ -24,124 +56,38 @@ work got wrong and the rule that would have caught it.
 
 ## Built-in subscriptions that a plugin serves
 
-These built-in subscriptions are retired. Reaching them can break their
-vendors' terms, so they moved out of magpie into community OpenCode plugins,
-which keeps magpie itself from being banned. Each one has a plugin that does
-the same job:
-
-| Subscription | id | Plugin (npm) | Mover |
-| --- | --- | --- | --- |
-| Antigravity | `antigravity` | `@magpie-community/opencode-antigravity-auth` | `internal/provider/migrate_antigravity.go` |
-| Command Code | `commandcode-plan` | `@magpie-community/opencode-commandcode-auth` | `internal/provider/migrate_side.go` |
-| Cursor | `cursor` | `@magpie-community/opencode-cursor-auth` | `internal/provider/migrate_side.go` |
-| Devin | `devin` | `@magpie-community/opencode-devin-auth` | `internal/provider/migrate_side.go` |
-| Factory | `factory` | `@magpie-community/opencode-factory-auth` | `internal/provider/migrate_factory.go` |
-| Grok | `grok` | `@magpie-community/opencode-grok-auth` | `internal/provider/migrate_side.go` |
-| Kiro | `kiro` | `@magpie-community/opencode-kiro-auth` | `internal/provider/migrate_kiro.go` |
-| Xiaomi MiMo | `mimo-app` | `@magpie-community/opencode-mimo-auth` | `internal/provider/migrate_mimo.go` |
-| Qoder, Qoder CN | `qoder`, `qoder-cn` | `@magpie-community/opencode-qoder-auth` | `internal/provider/migrate_qoder.go` |
-| WorkBuddy, WorkBuddy AI | `workbuddy`, `workbuddy-ai` | `@magpie-community/opencode-workbuddy-auth` | `internal/provider/migrate_workbuddy.go` |
-| ZCode | `zcode` | `@magpie-community/opencode-zcode-auth` | `internal/provider/migrate_zcode.go` |
-| Zed | `zed` | `@magpie-community/opencode-zed-auth` | `internal/provider/migrate_zed.go` |
-
-The `movers` map in `internal/provider/migrate*.go` is the source of truth.
+These built-ins are retired: reaching them can break their vendors' terms,
+so they moved into community OpenCode plugins, which keeps magpie itself
+from being banned. Each is served by the plugin named; the `movers` map in
+`internal/provider/migrate*.go` is the source of truth, and
 `TestMovedBuiltinsSayTheirPlugin` fails when a mover has no notice in its
-code.
+code. What runs for a moved subscription, Antigravity's withdrawal and the
+steps a bug report goes through are in
+[Provider and plugin ownership](docs/subsystems/provider-plugins.md); read
+it before touching `internal/provider/migrate*.go`, `internal/plugin` or a
+row's `move.state`.
 
-### Which code actually runs
+| Subscription | id | Plugin (npm) |
+| --- | --- | --- |
+| Antigravity | `antigravity` | `@magpie-community/opencode-antigravity-auth` |
+| Command Code | `commandcode-plan` | `@magpie-community/opencode-commandcode-auth` |
+| Cursor | `cursor` | `@magpie-community/opencode-cursor-auth` |
+| Devin | `devin` | `@magpie-community/opencode-devin-auth` |
+| Factory | `factory` | `@magpie-community/opencode-factory-auth` |
+| Grok | `grok` | `@magpie-community/opencode-grok-auth` |
+| Kiro | `kiro` | `@magpie-community/opencode-kiro-auth` |
+| Xiaomi MiMo | `mimo-app` | `@magpie-community/opencode-mimo-auth` |
+| Qoder, Qoder CN | `qoder`, `qoder-cn` | `@magpie-community/opencode-qoder-auth` |
+| WorkBuddy, WorkBuddy AI | `workbuddy`, `workbuddy-ai` | `@magpie-community/opencode-workbuddy-auth` |
+| ZCode | `zcode` | `@magpie-community/opencode-zcode-auth` |
+| Zed | `zed` | `@magpie-community/opencode-zed-auth` |
 
-Two cases decide it:
-
-- **Moved:** the user moved the subscription onto its plugin, from the
-  editor's "Move to plugin" (or `provider.Adopt`). Its `migrations.json`
-  state is `plugin` (`provider.Moved(id)`). A new user never sees a
-  deprecated built-in: the Add sheet leaves one with no account out
-  (`unusedSub` in app.js), so it is installed from the Plugins page. A user
-  who installs the plugin themselves is moved too
-  (`provider.HandOver`): at once when the built-in has no accounts, from the
-  gateway's hourly loop (`KeepRetiringMoved`) when it has, unless the
-  plugin is signed in under its own `-plugin` id already. Until
-  then the Add sheet shows the plugin's tile only (`replacedSub` in app.js).
-  Since 10-16 the built-ins are being retired: the hourly loop's
-  `MoveRetiring` moves every subscription with a mover that still has
-  built-in accounts, a user who moved back included, and there is no way
-  back. Turning the plugin off turns the subscription off with it; removing
-  it records `removed` (accounts kept with the plugin's sign-ins), and
-  installing it again gives the subscription back.
-- **Not moved:** the user still has accounts from the built-in: the move
-  hasn't run yet, or it failed (tried again after six hours). Nothing
-  serves them until it runs.
-- **Retired:** the built-in's code is gone (`retiredBuiltins` in
-  `internal/provider/migrate.go`; `provider.BuiltinRetired(id)`). The
-  plugin serves it, moved or not. Accounts not moved yet are served by
-  nothing; a line over the Providers list says so, with why and a Move
-  (`providers.unmoved`, `unmovedLine` in app.js). With no row of its own,
-  the Add sheet leaves it to the Plugins page (`unusedSub`). Every
-  subscription in the table above is retired (10-17; Antigravity 11-15);
-  gates ask `provider.PluginServes(id)` (moved or retired). Gemini CLI
-  (`gemini`) and the agy agent stay built in.
-- **Antigravity's plugin is withdrawn for anyone new** (the owner, 11-15:
-  正在使用的继续正常，加个提示，新用户不让下载): Google bans accounts it
-  sees on Code Assist through Antigravity's own client. The built-in's code
-  is still in the tree, but `googleLogins` lists nothing once the plugin
-  serves it, so it asks Google for nothing; the mover reads
-  `googleSavedLogins`. The plugin (0.2.1, the mover's min) serves as
-  before for whoever has it, and the Providers page tells them the risk
-  and points to Antigravity (agy TUI),
-  `@magpie-community/opencode-agy-tui-auth`, the only plugin magpie
-  suggests for Antigravity (the owner, 12-11; `withdrawn` in
-  `/api/providers`). Antigravity (local agy CLI),
-  `@magpie-community/opencode-agy-cli-auth`, isn't on npm: it is held
-  back (`plugin.HeldBack`), so Discover lists it and Add installs it only
-  for a user who has it listed, and the withdrawn plugin's accounts move
-  into an agy-cli the user has, never one installed for the move
-  (`provider.MoveToAgy`). `internal/plugin/testdata/npm_published.txt`
-  lists the packages npm has, and the guard tests fail on a package
-  magpie names that isn't there. `plugin.Add` turns it away
-  for anyone who doesn't have it listed (`plugin.RefuseWithdrawn`); the
-  mover installs it for the user's own accounts under
-  `plugin.KeepWithdrawn`, and it left the registry. Don't offer it to
-  anyone new. The built-in route's tests serve it again through
-  `provider.AntigravityBuiltinForTest()` until its code is taken out
-  (#6723).
-
-The plugin does everything: sign-in, refresh, models, requests, usage and
-errors. It runs in the plugin host (`internal/plugin`). The built-ins'
-sign-in, models, usage and gateway translators are gone. What is left of
-them in `internal/provider` (and `internal/qoder/endpoints.go`) reads the
-built-in's saved accounts so the mover can carry them over. The gateway
-sends every request to the plugin's fetch.
-
-So a bug report about one of these subscriptions is usually about the
-plugin:
-
-1. Check whether the user's subscription is moved. A moved provider's row in
-   `/api/providers` has `move.state == "plugin"`; the provider id is in
-   `onPlugins`.
-2. Fix the plugin in the community repo,
-   [magpie-community/plugins](https://github.com/magpie-community/plugins)
-   (`packages/<name>`, provider id = the built-in's id; checked out locally
-   at `~/workspace/projects/magpie-commuity-plugins`). Publish a new version.
-3. Raise the mover's `min` to that version. `keepMovedCurrent` then updates
-   every moved user's plugin. Replace the comment beside `min` with what
-   that version brings; don't prepend to the old one.
-
-This magpie-side code still runs for moved subscriptions:
-
-- the plugin host: `internal/plugin`, `host.js`;
-- `internal/provider/plugins.go`, `plugin_usage.go` (`movedCards`) and
-  `pluginsignin.go`;
-- the move itself: `internal/provider/migrate*.go`;
-- the GUI's plugin paths in `internal/gui/assets/app.js`: `subOf`,
-  `pluginSubs` and `startPluginSignIn`.
-
-The parity tests, `internal/gateway/plugin_*_test.go`, hold each plugin to
-what its built-in did.
+`gemini` (Gemini CLI) and the agy agent stay built in.
 
 <!-- proma:memory:start -->
 ## 记忆维护
 
-- **个人层（常驻）**：[user_profile.md](<C:\Users\Administrator\.proma\memory\user_profile.md>)，跨项目共享，仅记录换个项目也成立的个人背景与稳定偏好。
+- **个人层（常驻）**：[user_profile.md](<C:\Users\Administrator\.proma-pro\memory\user_profile.md>)，跨项目共享，仅记录换个项目也成立的个人背景与稳定偏好。
 - **项目护栏层（常驻）**：本文件（AGENTS.md，预算 ≤4000 非空白字符），仅保留不看就会在本项目犯错的子项目结构、常用命令与全局红线；具体模块细节、排障经过和某日状态快照一律下沉到项目 memory/。
-- **专题手册层（按需）**：[MEMORY.md](<C:\Users\Administrator\.proma\agent-workspaces\magpie\memory\MEMORY.md>) 仅维护一行一条的场景路由索引（预算 ≤3500 字符，不写长篇结论摘要），详细主题按索引按需读取；过期或已合并的存量文件（含历史 project-preferences.md）通过可恢复归档移出有效入口。读取不等于核验，不编造用户事实。
+- **专题手册层（按需）**：[MEMORY.md](<C:\Users\Administrator\.proma-pro\agent-workspaces\magpie\memory\MEMORY.md>) 仅维护一行一条的场景路由索引（预算 ≤3500 字符，不写长篇结论摘要），详细主题按索引按需读取；过期或已合并的存量文件（含历史 project-preferences.md）通过可恢复归档移出有效入口。读取不等于核验，不编造用户事实。
 <!-- proma:memory:end -->

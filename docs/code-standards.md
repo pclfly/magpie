@@ -259,6 +259,24 @@ applies:
 - A glyph drawn beside words has its ink centred in its own box: the path is drawn so its stroked bounds' middle is the viewBox's middle, within 0.1 of 16 units. Then the row's `align-items: center` lines it up with the text, the same for every glyph. Don't nudge one spot with `translateY` or a margin; shift the path itself (every absolute y). `icon-text-align.test.cjs` measures every glyph beside words on five pages, in both engines and en, zh and ja, and names the offenders; a glyph drawn off its middle on purpose goes in its `ALLOW` with why. About 33 commits since 09-01 fixed one icon's alignment at a time before this rule (the owner, 11-23).
 - An icon beside words that run to two or more lines, standing taller than it, meets the top of the first line's capitals; it is not centred on the column. Centred, each row's icon sits at its own height beside its first line, and a list of rows with one, two and four lines looks uneven (Plugins › Installed). Beside one line it stays centred. Don't set this per page: `app.css`'s shared rule after `.row .sub` puts a row's `.ic`, `.pm-logo` or `.ag-handle` and its `.who` at the row's top when the `.who` has a `.sub` line (or models under it); a row with no icon keeps its `.who` centred, as a `.sub` can rest out of sight (Settings' hints) and leave one line beside a taller control (`settings-name-centre.test.cjs`). A new row kind uses those classes or joins that rule. `icon-text-top.test.cjs` finds every icon beside words by geometry on eleven pages, in both engines, all five languages and at 1180px and 420px, and names each offender with its offset; a pair drawn otherwise on purpose goes in its `ALLOW` with why (the owner, 11-28: 「靠文字顶部对齐」, 「要把它变成一个强制的代码规范」).
 
+## Secrets and runtime data
+
+A commit, a fork and a push carry code, never a working setup. Before
+committing, and before forking or publishing the tree, check the change for
+a key, a password, a token or a saved sign-in: an `auth.json`, a
+`migrations.json`, a `plugin-auth.json`, a key or cookie in a settings file,
+an OAuth refresh token. Then check for runtime data and personal state: a
+database, a log, a node's or subscription's URL, a settings or config folder
+copied from a real machine, a test record holding a real address, account
+name or path. Take them out of the change, and out of the history, before
+going on. A secret that was pushed is rotated, not only deleted in the next
+commit.
+
+A push of a merge result waits for both checks: the sensitive-data check
+above, and the regression checks in [Acceptance criteria](#acceptance-criteria)
+that the change needs, run green at the head being pushed. The commit body
+says both were done and what they printed.
+
 ## Commits
 
 A commit message names the areas it changes, then says what the user now
