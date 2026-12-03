@@ -330,7 +330,7 @@ function pnSourceForm() {
   url.oninput = () => (editing.url = url.value);
   const ua = input(editing.ua, t("user agent, if the vendor asks for one"));
   ua.oninput = () => (editing.ua = ua.value);
-  const ex = input((editing.exclude || []).join(" "), t("e.g. ad, expired, 到期"));
+  const ex = input((editing.exclude || []).join(" "), t("e.g. ad, expired"));
   ex.oninput = () => (editing.exclude = pnWords(ex.value));
   box.append(...field(t("Name"), name));
   // the file is offered where a subscription is added and where a local one
