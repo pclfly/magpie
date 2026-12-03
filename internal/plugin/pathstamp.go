@@ -216,13 +216,21 @@ func noteFiles(ls []Loaded, before string, beforeParts map[string]string, since 
 // what is under it, its dependencies (node_modules) and hidden folders
 // (.git) left out.
 func stampPath(b *strings.Builder, root string) {
+	root = filepath.Clean(root)
 	n := 0
 	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return nil // unreadable: as it is, nothing to compare
 		}
 		if d.IsDir() {
-			if p != root && (d.Name() == "node_modules" || strings.HasPrefix(d.Name(), ".")) {
+			// page/ is what the browser loads, not code the host imports.
+			// A page that writes live data into its own folder (a snapshot
+			// the sandbox loads with <script>) changed on every write and
+			// started a host each time, so one plugin's page could keep a
+			// new Bun host starting every second. Editing it needs no host
+			// restart: the browser reads it from disk on each load.
+			rootPage := filepath.Dir(p) == root && d.Name() == "page"
+			if p != root && (d.Name() == "node_modules" || strings.HasPrefix(d.Name(), ".") || rootPage) {
 				return filepath.SkipDir
 			}
 			return nil

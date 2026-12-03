@@ -125,3 +125,53 @@ func TestPathsLookedAtOnceASecond(t *testing.T) {
 		t.Fatal("the edit wasn't seen once pathsEvery went by")
 	}
 }
+
+// TestPathPluginPageWritesRestartNothing: a path plugin's page/ is what its
+// browser sandbox loads, not code the host imports. A page that rewrites a
+// live snapshot there (providers-hub's page/snapshot.js) is written while
+// the host runs; counting it as a code edit started a new Bun host on every
+// write, which wrote a new snapshot, and so on.
+func TestPathPluginPageWritesRestartNothing(t *testing.T) {
+	storeSandbox(t)
+	every := pathsEvery
+	pathsEvery = 0 // every look walks: the test is about what is seen, not how often
+	t.Cleanup(func() { pathsEvery = every })
+
+	dir := filepath.Join(t.TempDir(), "hub")
+	for _, d := range []string{"src", "page"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	then := time.Now().Add(-time.Hour)
+	write := func(rel, body string, at time.Time) {
+		t.Helper()
+		p := filepath.Join(dir, rel)
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("package.json", `{"main":"src/index.js"}`, then)
+	write("src/index.js", `export default async () => ({})`, then)
+	write("page/snapshot.js", `window.__SNAPSHOT__ = {}`, then)
+	b, _ := json.Marshal(List{Plugins: []Entry{{Spec: dir}}})
+	writeList(t, string(b))
+
+	prevStale := hostStale.Swap(false)
+	t.Cleanup(func() { hostStale.Store(prevStale) })
+	checkList() // the app has seen the plugins as they are
+	hostStale.Store(false)
+	stale := func() bool { checkList(); return hostStale.Swap(false) }
+
+	write("page/snapshot.js", `window.__SNAPSHOT__ = {"at":2}`, then.Add(time.Minute))
+	if stale() {
+		t.Fatal("the page's live snapshot was rewritten, and the host was started again")
+	}
+	write("src/index.js", `export default async () => ({ v: 2 })`, then.Add(2*time.Minute))
+	if !stale() {
+		t.Fatal("the plugin's own code was edited, and the running host goes on with the old code")
+	}
+}
