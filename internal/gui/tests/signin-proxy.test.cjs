@@ -195,12 +195,13 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(await menu.locator(".pm-item .pm-name").allTextContents(), [w.global, w.direct, w.custom]);
         assert.equal(await menu.locator(".pm-item.on .pm-name").textContent(), w.global);
         // Direct picked: kept for the start, which waits for its button
+        // (held: the page is not opened for it, the link is shown instead)
         await menu.locator(".pm-item", { hasText: w.direct }).click();
         await page.waitForFunction((d) => document.querySelector(".editor .signing .acts .via")?.textContent.includes(d), w.direct);
         assert.deepEqual(seen.starts, []);
         await page.locator(".editor .signing button.primary", { hasText: w.here }).click();
         for (let i = 0; i < 40 && !seen.starts.length; i++) await page.waitForTimeout(50);
-        assert.deepEqual(seen.starts, [{ agent: "codex", proxy: "direct" }]);
+        assert.deepEqual(seen.starts, [{ agent: "codex", proxy: "direct", linkOnly: true }]);
         await page.locator(".editor .signing .signlink").waitFor();
         assert.equal((await via.textContent()).trim(), w.via.replace("{p}", w.direct));
         assert.deepEqual(errors, []);

@@ -167,11 +167,12 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await line.evaluate((e) => e.classList.contains("why")), true);
         assert.equal(await wide(), false, "nothing wider than the window");
 
-        // then signed in on this computer, once, through it; the link and
+        // then signed in on this computer, once, through it (held: linkOnly,
+        // the page is offered, not opened); the link and
         // its proxy are in the waiting sheet
         await press(page, box.locator("button.primary", { hasText: w.here }));
         await box.locator(".signlink").waitFor();
-        assert.deepEqual(seen.starts, [{ agent: "claude", proxy: TYPED }]);
+        assert.deepEqual(seen.starts, [{ agent: "claude", proxy: TYPED, linkOnly: true }]);
         assert.equal((await via.textContent()).trim(), w.via.replace("{p}", TYPED));
         assert.equal(await testBtn.count(), 1, "the waiting sheet tests its proxy too");
         assert.equal(await wide(), false, "nothing wider than the window");
