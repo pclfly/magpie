@@ -77,18 +77,19 @@ func geminiTypes(body []byte, keepUnions bool) []byte {
 		return body
 	}
 	var ins []typeInsert
-	var bare []int
 	tools.ForEach(func(_, tool gjson.Result) bool {
 		for _, at := range []string{"function.parameters", "parameters", "input_schema"} {
 			if root := tool.Get(at); root.IsObject() {
 				collectGeminiUntyped(body, root, root, true, keepUnions, &ins)
-				collectGeminiBareArrays(body, root, &bare)
 			}
 		}
 		return true
 	})
-	body = withTypes(body, ins)
-	return withGeminiItems(body, bare)
+	// items last, on the body with its types in: a union wrapper whose
+	// branches say array is typed array by the inserts above, and is an
+	// array without items from then on (ZCode's seep tools: an anyOf of
+	// an array with items and null)
+	return withGeminiItems(withTypes(body, ins))
 }
 
 // geminiNamed is whether a model id names a Gemini model: gemini-…, a
@@ -137,7 +138,10 @@ func collectGeminiUntyped(body []byte, root, node gjson.Result, isRoot, keepUnio
 // collectGeminiBareArrays adds, for each array schema under root with no
 // items and no prefixItems, where it opens: Google's Schema object
 // requires items on an array (see geminiTypes). A tuple's prefixItems
-// stands as it came, as an array with items keeps its own.
+// stands as it came, as an array with items keeps its own. A union node
+// whose branches say array counts, once its type is in: modelsell takes
+// the type for the node and wants items on it, though the array branch
+// has its own.
 func collectGeminiBareArrays(body []byte, node gjson.Result, bare *[]int) {
 	switch {
 	case node.IsArray():
@@ -193,21 +197,12 @@ func isArrayType(t gjson.Result) bool {
 }
 
 // withGeminiItems is body with "items":{} written after the opening brace
-// of each bare array schema at bare, whose indexes are into the body
-// withTypes returned (type inserts before them shift later indexes, so
-// geminiTypes collects bare arrays on the as-sent body and applies
-// items last, at the shifted places: the opens are re-found by walking
-// the sent tools again and matching bare arrays in order).
-func withGeminiItems(body []byte, bare []int) []byte {
-	if len(bare) == 0 {
-		return body
-	}
-	// bare holds indexes into the pre-type-insert body; the type inserts
-	// only add bytes after a brace, each insert shifts every later open
-	// by its length. Rather than recompute shifts, re-walk the sent
-	// body: every bare array still bare there is one to fill, in order.
-	// (A bare array whose type was just inserted is now typed array
-	// with no items -- caught by the same walk.)
+// of each array schema under its tools that has no items and no
+// prefixItems (collectGeminiBareArrays). It runs on the body with its
+// types in, so a node the type inserts made an array is filled like one
+// the client typed; a body with no bare array goes byte for byte as it
+// came.
+func withGeminiItems(body []byte) []byte {
 	tools := topGet(body, "tools")
 	if !tools.IsArray() || tools.Index <= 0 {
 		return body

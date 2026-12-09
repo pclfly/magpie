@@ -237,3 +237,31 @@ func TestGeminiToolTypesArrayInTypeListGetsItems(t *testing.T) {
 		}
 	}
 }
+
+// ZCode's seep MCP tools send a nullable array as an anyOf whose array
+// branch carries the items: {"anyOf":[{"items":{"type":"string"},
+// "type":"array"},{"type":"null"}],"default":null}. geminiTypes gives
+// the wrapper "array" (its branches say so), and modelsell then requires
+// items on it -- "properties[param_types].items: missing field" refused
+// the whole request over tools 64/70/72/73. A wrapper typed array from
+// its branches gets items {} beside the union, as a typed array does.
+func TestGeminiToolTypesUnionWrapperArrayGetsItems(t *testing.T) {
+	// one tool, whose only array is such a union: nothing else in the
+	// body makes the collector look twice
+	params := `{"type":"object","properties":{"param_types":` +
+		`{"anyOf":[{"items":{"type":"string"},"type":"array"},{"type":"null"}],` +
+		`"default":null,"title":"Param Types"}}}`
+	want := `{"type":"object","properties":{"param_types":` +
+		`{"items":{},"type":"array","anyOf":[{"items":{"type":"string"},"type":"array"},{"type":"null"}],` +
+		`"default":null,"title":"Param Types"}}}`
+	for _, id := range []string{"gemini-4-neon", "modelsell/gemini-4-neon"} {
+		body := []byte(`{"model":"` + id + `","tools":[{"type":"function","function":{"name":"seep_gen_hook","parameters":` + params + `}}]}`)
+		out := geminiToolTypes(body)
+		if !json.Valid(out) {
+			t.Fatalf("%s: invalid JSON:\n%s", id, out)
+		}
+		if got := gjson.GetBytes(out, "tools.0.function.parameters").Raw; got != want {
+			t.Errorf("%s: sent\n%s\nwant\n%s", id, got, want)
+		}
+	}
+}
