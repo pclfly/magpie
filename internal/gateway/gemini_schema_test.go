@@ -143,3 +143,62 @@ func TestGeminiToolTypes(t *testing.T) {
 		}
 	}
 }
+
+// An array schema with no items: JSON Schema takes it (any elements),
+// Google's Schema object does not ("...properties[headers].items: missing
+// field"), and a relay turning the tools into function declarations
+// refuses the whole request over it, though the tool is never called
+// (modelsell on gemini-..., param_types and headers bare arrays). A Gemini
+// model is sent items {} for each such array, however it sits -- a
+// property, nested items, a union branch, an allOf wrap -- and an array
+// that has items, a tuple's prefixItems, and every other model's body
+// go as they came. The $ref case is left for the $defs walk below: a
+// $defs array target gets items at its own site.
+func TestGeminiToolTypesArraysGetItems(t *testing.T) {
+	params := `{"type":"object","properties":{` +
+		`"bare":{"type":"array"},` +
+		`"described":{"type":"array","description":"names"},` +
+		`"nested":{"type":"array","items":{"type":"array"}},` +
+		`"kept":{"type":"array","items":{"type":"string"}},` +
+		`"maybe":{"anyOf":[{"type":"array"},{"type":"null"}]},` +
+		`"both":{"allOf":[{"type":"object","properties":{"list":{"type":"array"}}}]},` +
+		`"tuple":{"type":"array","prefixItems":[{"type":"string"}]},` +
+		`"viaRef":{"type":"object","$ref":"#/$defs/Tags"}},` +
+		`"$defs":{"Tags":{"type":"array","items":{"type":"string"}}}}`
+	want := `{"type":"object","properties":{` +
+		`"bare":{"items":{},"type":"array"},` +
+		`"described":{"items":{},"type":"array","description":"names"},` +
+		`"nested":{"type":"array","items":{"items":{},"type":"array"}},` +
+		`"kept":{"type":"array","items":{"type":"string"}},` +
+		`"maybe":{"items":{},"type":"array","anyOf":[{"items":{},"type":"array"},{"type":"null"}]},` +
+		`"both":{"type":"object","allOf":[{"type":"object","properties":{"list":{"items":{},"type":"array"}}}]},` +
+		`"tuple":{"type":"array","prefixItems":[{"type":"string"}]},` +
+		`"viaRef":{"type":"object","$ref":"#/$defs/Tags"}},` +
+		`"$defs":{"Tags":{"type":"array","items":{"type":"string"}}}}`
+	for _, id := range []string{"gemini-3.8-flash", "google/gemini-3.8-flash", "modelsell/gemini-3.8-flash"} {
+		body := []byte(`{"model":"` + id + `","tools":[{"type":"function","function":{"name":"t","parameters":` + params + `}}]}`)
+		out := geminiToolTypes(body)
+		if !json.Valid(out) {
+			t.Fatalf("%s: invalid JSON:\n%s", id, out)
+		}
+		if got := gjson.GetBytes(out, "tools.0.function.parameters").Raw; got != want {
+			t.Errorf("%s: sent\n%s\nwant\n%s", id, got, want)
+		}
+	}
+	for _, id := range []string{"openai/gpt-5.5", "google/gemma-4"} {
+		body := []byte(`{"model":"` + id + `","tools":[{"type":"function","function":{"name":"t","parameters":` + params + `}}]}`)
+		if out := geminiToolTypes(body); !bytes.Equal(out, body) {
+			t.Errorf("%s: the body changed:\n%s", id, out)
+		}
+	}
+	// an untyped node whose keywords make it an array (items present is
+	// impossible here; minItems says array) gets items beside its type:
+	// minItems alone, no items key
+	untyped := `{"type":"object","properties":{"rows":{"minItems":1,"description":"rows"}}}`
+	untypedWant := `{"type":"object","properties":{"rows":{"items":{},"type":"array","minItems":1,"description":"rows"}}}`
+	body := []byte(`{"model":"gemini-3.8-flash","tools":[{"type":"function","function":{"name":"t","parameters":` + untyped + `}}]}`)
+	out := geminiToolTypes(body)
+	if got := gjson.GetBytes(out, "tools.0.function.parameters").Raw; got != untypedWant {
+		t.Errorf("untyped array: sent\n%s\nwant\n%s", got, untypedWant)
+	}
+}

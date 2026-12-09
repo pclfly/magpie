@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"sort"
 	"strings"
 
 	"github.com/tidwall/gjson"
@@ -35,6 +36,14 @@ import (
 // Boolean schemas and x- keywords, which a Schema object can't hold
 // either, are taken out first (geminiSchemaShapes).
 //
+// An array schema with no items is given items {} beside it: JSON Schema
+// takes a bare array (any elements), Google's Schema object does not
+// ("...properties[headers].items: missing field"), and whoever relays
+// the tools into function declarations refuses the whole request over
+// one, though the tool is never called (modelsell on gemini-...,
+// param_types and headers bare arrays). An array that has items, and
+// a tuple's prefixItems, go as they came.
+//
 // Google's own Gemini API and Code Assist are sent parametersJsonSchema,
 // which takes JSON Schema whole, and Antigravity its own cut-down schema
 // (plainSchema), so a Gemini-shaped body isn't walked.
@@ -68,15 +77,18 @@ func geminiTypes(body []byte, keepUnions bool) []byte {
 		return body
 	}
 	var ins []typeInsert
+	var bare []int
 	tools.ForEach(func(_, tool gjson.Result) bool {
 		for _, at := range []string{"function.parameters", "parameters", "input_schema"} {
 			if root := tool.Get(at); root.IsObject() {
 				collectGeminiUntyped(body, root, root, true, keepUnions, &ins)
+				collectGeminiBareArrays(body, root, &bare)
 			}
 		}
 		return true
 	})
-	return withTypes(body, ins)
+	body = withTypes(body, ins)
+	return withGeminiItems(body, bare)
 }
 
 // geminiNamed is whether a model id names a Gemini model: gemini-…, a
@@ -120,6 +132,109 @@ func collectGeminiUntyped(body []byte, root, node gjson.Result, isRoot, keepUnio
 			return true
 		})
 	}
+}
+
+// collectGeminiBareArrays adds, for each array schema under root with no
+// items and no prefixItems, where it opens: Google's Schema object
+// requires items on an array (see geminiTypes). A tuple's prefixItems
+// stands as it came, as an array with items keeps its own.
+func collectGeminiBareArrays(body []byte, node gjson.Result, bare *[]int) {
+	switch {
+	case node.IsArray():
+		node.ForEach(func(_, v gjson.Result) bool {
+			collectGeminiBareArrays(body, v, bare)
+			return true
+		})
+	case node.IsObject():
+		if node.Index > 0 && node.Index < len(body) && body[node.Index] == '{' && !node.Get("items").Exists() && !node.Get("prefixItems").Exists() {
+			t := node.Get("type")
+			// Typed array, a one-element type list ["array"], or an
+			// untyped node whose keywords say array (minItems and
+			// the like; geminiTypes gives it "array" on the same
+			// walk, and withGeminiItems re-walks the sent body).
+			// A type list with null beside array, a $ref node and
+			// a multi-type union go as they came: their branches
+			// are walked instead.
+			if isArrayType(t) || (!t.Exists() && keywordType(node) == "array") {
+				*bare = append(*bare, node.Index)
+			}
+		}
+		node.ForEach(func(key, v gjson.Result) bool {
+			switch key.String() {
+			case "properties", "$defs", "definitions", "dependentSchemas", "patternProperties":
+				v.ForEach(func(_, sub gjson.Result) bool {
+					collectGeminiBareArrays(body, sub, bare)
+					return true
+				})
+			case "items", "additionalProperties", "contains", "propertyNames", "then", "else", "allOf", "anyOf", "oneOf", "prefixItems", "unevaluatedProperties", "unevaluatedItems", "contentSchema":
+				collectGeminiBareArrays(body, v, bare)
+			}
+			return true
+		})
+	}
+}
+
+// isArrayType is whether schema type t says array: the string "array",
+// or the one-element list ["array"]. A list with null beside it, a
+// union branch and a $ref node go as they came: their own schemas are
+// walked instead (a branch that is a bare array gets items there).
+func isArrayType(t gjson.Result) bool {
+	if t.String() == "array" && t.Type == gjson.String {
+		return true
+	}
+	if t.IsArray() {
+		a := t.Array()
+		return len(a) == 1 && a[0].String() == "array" && a[0].Type == gjson.String
+	}
+	return false
+}
+
+// withGeminiItems is body with "items":{} written after the opening brace
+// of each bare array schema at bare, whose indexes are into the body
+// withTypes returned (type inserts before them shift later indexes, so
+// geminiTypes collects bare arrays on the as-sent body and applies
+// items last, at the shifted places: the opens are re-found by walking
+// the sent tools again and matching bare arrays in order).
+func withGeminiItems(body []byte, bare []int) []byte {
+	if len(bare) == 0 {
+		return body
+	}
+	// bare holds indexes into the pre-type-insert body; the type inserts
+	// only add bytes after a brace, each insert shifts every later open
+	// by its length. Rather than recompute shifts, re-walk the sent
+	// body: every bare array still bare there is one to fill, in order.
+	// (A bare array whose type was just inserted is now typed array
+	// with no items -- caught by the same walk.)
+	tools := topGet(body, "tools")
+	if !tools.IsArray() || tools.Index <= 0 {
+		return body
+	}
+	var opens []int
+	tools.ForEach(func(_, tool gjson.Result) bool {
+		for _, at := range []string{"function.parameters", "parameters", "input_schema"} {
+			if root := tool.Get(at); root.IsObject() {
+				collectGeminiBareArrays(body, root, &opens)
+			}
+		}
+		return true
+	})
+	if len(opens) == 0 {
+		return body
+	}
+	sort.Ints(opens)
+	var out strings.Builder
+	out.Grow(len(body) + len(opens)*12)
+	last := -1
+	for _, at := range opens {
+		if at == last {
+			continue
+		}
+		out.Write(body[last+1 : at+1])
+		out.WriteString(`"items":{},`)
+		last = at
+	}
+	out.Write(body[last+1:])
+	return []byte(out.String())
 }
 
 // geminiSchemaType is the one type an untyped schema s is given for

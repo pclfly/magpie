@@ -119,6 +119,9 @@ func TestGroupFailsOverGoogleSchema400(t *testing.T) {
 		{400, arrayItems400, true},
 		// as magpie passed it on to the agent
 		{400, `{"error":{"message":"Antigravity: * GenerateContentRequest.tools[0].function_declarations[26].parameters.properties[batch].items: missing field.\n"}}`, true},
+		// a relay masking the path (modelsell: "***.tools[0].function_declarations[64].***.properties[param_types].items: missing field") hides "parameters" the same way; the masked segment still points at a schema under properties
+		{400, `{"error":{"message":"modelsell: * ***.tools[0].function_declarations[64].***.properties[param_types].items: missing field. * ***.tools[0].function_declarations[70].***.properties[headers].items: missing field. (request id: 202612090724355740280898268d9d6hgHW6M4Y)","type":"api_error"}}`, true},
+		{400, `{"error":{"message":"***.tools[0].function_declarations[2].***.name: Invalid function name."}}`, false},
 		// Google's other wording for a schema keyword it doesn't take (#187)
 		{400, `{"error":{"code":400,"message":"Invalid JSON payload received. Unknown name \"exclusiveMinimum\" at 'request.tools[0].function_declarations[3].parameters.properties[0].value': Cannot find field.","status":"INVALID_ARGUMENT"}}`, true},
 		// a declaration's name, and the contents, are not the schema's
