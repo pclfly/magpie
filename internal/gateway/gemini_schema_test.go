@@ -202,3 +202,38 @@ func TestGeminiToolTypesArraysGetItems(t *testing.T) {
 		t.Errorf("untyped array: sent\n%s\nwant\n%s", got, untypedWant)
 	}
 }
+
+// An array in a type list beside null: modelsell's MCP tools write
+// param_types and headers that way ({"type":["array","null"]}), and
+// Google's Schema object takes the list for a nullable array but still
+// requires items on it -- "properties[param_types].items: missing
+// field" refused the whole ZCode request (tools 64/70/72/73) after the
+// plain bare arrays were fixed. A type list holding array gets items
+// beside it whatever else the list holds; a list with no array, and a
+// node with items already, go as they came.
+func TestGeminiToolTypesArrayInTypeListGetsItems(t *testing.T) {
+	params := `{"type":"object","properties":{` +
+		`"param_types":{"type":["array","null"]},` +
+		`"headers":{"type":["null","array"]},` +
+		`"single":{"type":["array"]},` +
+		`"plain":{"type":"array"},` +
+		`"kept":{"type":["array","null"],"items":{"type":"string"}},` +
+		`"text":{"type":["string","null"]}}}`
+	want := `{"type":"object","properties":{` +
+		`"param_types":{"items":{},"type":["array","null"]},` +
+		`"headers":{"items":{},"type":["null","array"]},` +
+		`"single":{"items":{},"type":["array"]},` +
+		`"plain":{"items":{},"type":"array"},` +
+		`"kept":{"type":["array","null"],"items":{"type":"string"}},` +
+		`"text":{"type":["string","null"]}}}`
+	for _, id := range []string{"gemini-4-neon", "modelsell/gemini-4-neon"} {
+		body := []byte(`{"model":"` + id + `","tools":[{"type":"function","function":{"name":"t","parameters":` + params + `}}]}`)
+		out := geminiToolTypes(body)
+		if !json.Valid(out) {
+			t.Fatalf("%s: invalid JSON:\n%s", id, out)
+		}
+		if got := gjson.GetBytes(out, "tools.0.function.parameters").Raw; got != want {
+			t.Errorf("%s: sent\n%s\nwant\n%s", id, got, want)
+		}
+	}
+}

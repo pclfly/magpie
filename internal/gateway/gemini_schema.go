@@ -148,13 +148,14 @@ func collectGeminiBareArrays(body []byte, node gjson.Result, bare *[]int) {
 	case node.IsObject():
 		if node.Index > 0 && node.Index < len(body) && body[node.Index] == '{' && !node.Get("items").Exists() && !node.Get("prefixItems").Exists() {
 			t := node.Get("type")
-			// Typed array, a one-element type list ["array"], or an
-			// untyped node whose keywords say array (minItems and
-			// the like; geminiTypes gives it "array" on the same
-			// walk, and withGeminiItems re-walks the sent body).
-			// A type list with null beside array, a $ref node and
-			// a multi-type union go as they came: their branches
-			// are walked instead.
+			// Typed array, a type list holding array (["array","null"]:
+			// modelsell's MCP tools write param_types and headers so,
+			// and Google's Schema object takes the list for a nullable
+			// array but still requires items on it), or an untyped node
+			// whose keywords say array (minItems and the like;
+			// geminiTypes gives it "array" on the same walk, and
+			// withGeminiItems re-walks the sent body). A type list with
+			// no array goes as it came.
 			if isArrayType(t) || (!t.Exists() && keywordType(node) == "array") {
 				*bare = append(*bare, node.Index)
 			}
@@ -175,16 +176,18 @@ func collectGeminiBareArrays(body []byte, node gjson.Result, bare *[]int) {
 }
 
 // isArrayType is whether schema type t says array: the string "array",
-// or the one-element list ["array"]. A list with null beside it, a
-// union branch and a $ref node go as they came: their own schemas are
-// walked instead (a branch that is a bare array gets items there).
+// or a type list holding "array" (["array"], ["array","null"], ...).
+// A list with no array goes as it came.
 func isArrayType(t gjson.Result) bool {
 	if t.String() == "array" && t.Type == gjson.String {
 		return true
 	}
 	if t.IsArray() {
-		a := t.Array()
-		return len(a) == 1 && a[0].String() == "array" && a[0].Type == gjson.String
+		for _, e := range t.Array() {
+			if e.String() == "array" && e.Type == gjson.String {
+				return true
+			}
+		}
 	}
 	return false
 }
