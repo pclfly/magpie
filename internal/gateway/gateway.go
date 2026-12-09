@@ -8260,6 +8260,18 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 	// away, broken (ref_loops.go, #9463)
 	body = googleToolRefLoops(to, body)
 	body = geminiTypes(body, copilotGemini(p, body))
+	if to == provider.Chat && bodyHas(body, `"reasoning"`) && geminiCompat(p.VendorHost(), topGet(body, "model").String()) {
+		// Google's own Chat endpoint, and a proxy on this machine or the LAN
+		// in front of it, read the body as protobuf and turn the whole
+		// request away over a field they don't know: OpenRouter's reasoning
+		// object, which a client may send beside reasoning_effort (ZCode
+		// sends both, and 400 "Unknown name \"reasoning\": Cannot find
+		// field" took every turn). The effort goes as reasoning_effort
+		// either way; another relay keeps the field it may read. Here, not
+		// in forwardTranslated: a request the client sent in the upstream's
+		// own API is relayed through this alone.
+		body = withoutTopMember(body, "reasoning")
+	}
 	body = kimiLockedSampling(p, to, body)
 	body = clinePin(p, to, body)
 	// the upstream provider the user picked for the model at OpenRouter
