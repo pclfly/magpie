@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yetone/magpie/internal/kernel"
@@ -81,6 +82,16 @@ func nodesRoutes(mux *http.ServeMux) {
 		if err != nil {
 			writeJSON(rw, nodesState{Version: kernel.Version, Error: err.Error()})
 			return
+		}
+		// a start holds the manager's lock from the plan to the last port
+		// answering, up to 20s: a read that waited on it would show the
+		// page nothing for that long, so it is answered with what was
+		// drawn last, marked as starting, and the page reads again
+		if m.Starting() {
+			if st, ok := startingDrawing(); ok {
+				writeJSON(rw, st)
+				return
+			}
 		}
 		writeJSON(rw, nodesDrawing(m, nil, ""))
 	})
@@ -538,6 +549,36 @@ func nodeAddress(plan *kernel.Plan, sub, node string) string {
 // the port each picked one has), and the kernel. plan nil asks the running
 // kernel for its own.
 func nodesDrawing(m *kernel.Manager, plan *kernel.Plan, why string) nodesState {
+	out := drawNodes(m, plan, why)
+	lastDrawing.mu.Lock()
+	lastDrawing.state, lastDrawing.known = out, true
+	lastDrawing.mu.Unlock()
+	return out
+}
+
+// lastDrawing is the drawing the API made last, for a read that comes
+// while a start is under way (the GET handler).
+var lastDrawing struct {
+	mu    sync.Mutex
+	state nodesState
+	known bool
+}
+
+// startingDrawing is the last drawing marked as starting; ok is false
+// when none was made yet, and the read waits for the start to end.
+func startingDrawing() (nodesState, bool) {
+	lastDrawing.mu.Lock()
+	defer lastDrawing.mu.Unlock()
+	if !lastDrawing.known {
+		return nodesState{}, false
+	}
+	st := lastDrawing.state
+	st.Starting = true
+	return st, true
+}
+
+// drawNodes is what nodesDrawing draws.
+func drawNodes(m *kernel.Manager, plan *kernel.Plan, why string) nodesState {
 	out := nodesState{Version: kernel.Version, Error: why}
 	if _, ok := kernel.BuildFor(runtime.GOOS, runtime.GOARCH); ok {
 		out.Supported = true

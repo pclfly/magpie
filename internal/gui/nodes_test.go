@@ -809,3 +809,31 @@ func TestANodesStandinMovesAPort(t *testing.T) {
 		}
 	}
 }
+
+// A read that comes while a start is under way is answered at once with
+// what the API drew last, marked as starting: the manager holds its lock
+// from the plan to the last port answering (up to 20s), and a read that
+// waited on it left the page with nothing for that long. The page keeps
+// reading while it is starting, so the new plan shows without a reload.
+func TestANodesReadWhileStartingAnswersAtOnce(t *testing.T) {
+	m := aNodesManager(t)
+	mux, _ := theNodes(t)
+	get := func() nodesState {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/nodes", nil))
+		return nodesStateOf(t, w)
+	}
+	first := get()
+	if first.Starting {
+		t.Fatalf("nothing is starting: %+v", first)
+	}
+	restore := kernel.StartingForTest(m, true)
+	defer restore()
+	got := get()
+	if !got.Starting {
+		t.Fatalf("a read while starting isn't marked: %+v", got)
+	}
+	if got.Version != first.Version || len(got.Subscriptions) != len(first.Subscriptions) {
+		t.Fatalf("the read while starting isn't the last drawing: %+v", got)
+	}
+}

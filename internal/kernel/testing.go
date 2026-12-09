@@ -55,3 +55,13 @@ func (s *stubTree) Wait() error {
 func (s *stubTree) Kill() {
 	s.once.Do(func() { close(s.kill) })
 }
+
+// StartingForTest makes m answer Starting as v, for a test of what a
+// reader is answered while a start is under way (a real start holds the
+// manager's lock for as long as its slowest port needs). Tests only:
+// magpie never calls it.
+func StartingForTest(m *Manager, v bool) (restore func()) {
+	was := m.starting.Load()
+	m.starting.Store(v)
+	return func() { m.starting.Store(was) }
+}
