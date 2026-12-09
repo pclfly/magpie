@@ -8,6 +8,7 @@
 // plugin is off.
 magpie.strings({
   zh: {
+    "Restarting the kernel…": "内核重启中…",
     "A port whose node stops answering is moved onto a node that answers, the fastest of them, so the accounts bound to it keep going out; Move back puts it home.": "节点不再响应时，它的端口会自动挪到一个能连通的节点上（延迟最低的那个），绑在该端口上的账号照常出去；「移回」可以把端口挪回来。",
     "A port whose node stops answering is moved onto a node that answers, the fastest of them, while the kernel runs.": "内核运行期间，节点不再响应时，它的端口会自动挪到一个能连通的节点上（延迟最低的那个）。",
     "serving {node}": "承载 {node}",
@@ -102,6 +103,7 @@ magpie.strings({
     "Click to hide its accounts": "点击收起它的账号",
   },
   "zh-TW": {
+    "Restarting the kernel…": "內核重啟中…",
     "A port whose node stops answering is moved onto a node that answers, the fastest of them, so the accounts bound to it keep going out; Move back puts it home.": "節點不再回應時，它的埠會自動挪到一個能連通的節點上（延遲最低的那個），綁在該埠上的帳號照常出去；「移回」可以把埠挪回來。",
     "A port whose node stops answering is moved onto a node that answers, the fastest of them, while the kernel runs.": "內核執行期間，節點不再回應時，它的埠會自動挪到一個能連通的節點上（延遲最低的那個）。",
     "serving {node}": "承載 {node}",
@@ -196,6 +198,7 @@ magpie.strings({
     "Click to hide its accounts": "點擊收起它的帳號",
   },
   ja: {
+    "Restarting the kernel…": "カーネルを再起動しています…",
     "A port whose node stops answering is moved onto a node that answers, the fastest of them, so the accounts bound to it keep going out; Move back puts it home.": "ノードが応答しなくなると、そのポートは応答するノード（最も速いもの）へ自動で移り、そこに紐づいたアカウントはそのまま出られます。「戻す」で元に戻せます。",
     "A port whose node stops answering is moved onto a node that answers, the fastest of them, while the kernel runs.": "カーネルの実行中、ノードが応答しなくなると、そのポートは応答するノード（最も速いもの）へ自動で移ります。",
     "serving {node}": "{node} のポートを担当中",
@@ -290,6 +293,7 @@ magpie.strings({
     "Click to hide its accounts": "クリックでアカウントを折りたたむ",
   },
   de: {
+    "Restarting the kernel…": "Der Kernel wird neu gestartet …",
     "A port whose node stops answering is moved onto a node that answers, the fastest of them, so the accounts bound to it keep going out; Move back puts it home.": "Antwortet der Knoten eines Ports nicht mehr, wandert der Port auf einen antwortenden Knoten (den schnellsten), die daran gebundenen Konten laufen weiter; Zurückbewegen legt ihn zurück.",
     "A port whose node stops answering is moved onto a node that answers, the fastest of them, while the kernel runs.": "Solange der Kernel läuft, wandert der Port eines nicht mehr antwortenden Knotens auf einen antwortenden (den schnellsten).",
     "serving {node}": "bedient {node}",

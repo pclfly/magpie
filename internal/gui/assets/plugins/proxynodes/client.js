@@ -58,6 +58,14 @@ let pnAcctSel = new Set();
 let pnEditing = null;
 // the read a test's progress asks for
 let pnTimer = 0;
+// raised when a write's answer is taken: a read that started before it is
+// older than what the page shows, and must not draw over it
+let pnGen = 0;
+// the write under way, when it is one that restarts the kernel: the page
+// says so while it waits for the ports to answer again
+let pnWriting = "";
+// the writes that restart the kernel on a new plan
+const PN_RESTARTS = new Set(["nodes/picked", "nodes/off", "nodes/kernel", "nodes/standin", "nodes/subscription"]);
 // the providers, read by this page when the window hasn't: the window's
 // list is filled by the Providers page (its prefetch keeps its own aside),
 // so a page opened first would otherwise find no account at all
@@ -101,11 +109,14 @@ async function proxyNodesPage(part) {
 
 // pnRead is the page drawn from /api/nodes; loud says a failed read out.
 async function pnRead(loud) {
+  const gen = pnGen;
   try {
-    pnState = await api("nodes");
+    const s = await api("nodes");
+    // a write's answer that landed meanwhile is newer than this read
+    if (gen === pnGen) pnState = s;
   } catch (e) {
     if (loud) status(e.message || String(e), "err");
-    pnState = { error: e.message || String(e) };
+    if (gen === pnGen) pnState = { error: e.message || String(e) };
   }
   pnDraw();
 }
@@ -115,15 +126,26 @@ async function pnRead(loud) {
 async function pnWrite(path, body) {
   if (pnBusy) return false;
   pnBusy = true;
+  pnWriting = PN_RESTARTS.has(path) ? path : "";
   let done = false;
+  // a pick, a node turned off and the kernel's buttons restart the kernel,
+  // which waits for every port to answer again: the page reads itself while
+  // it waits, so the node shows as picked at once instead of after the
+  // restart, and says the kernel is coming up
+  const every = pnWriting ? setInterval(() => pnRead(false), 1000) : 0;
+  pnDraw();
   try {
-    pnState = await api(path, body);
+    const s = await api(path, body);
+    pnGen++;
+    pnState = s;
     status(t("Saved"), "ok");
     done = true;
   } catch (e) {
     status(e.message || String(e), "err");
   } finally {
+    clearInterval(every);
     pnBusy = false;
+    pnWriting = "";
   }
   pnDraw();
   return done;
@@ -167,7 +189,7 @@ function pnDraw() {
 // as it comes, and the last one ends the run.
 function pnPoll() {
   clearTimeout(pnTimer);
-  if (pnState && pnState.testing) pnTimer = setTimeout(() => pnRead(false), 800);
+  if (pnState && (pnState.testing || pnState.starting)) pnTimer = setTimeout(() => pnRead(false), 800);
 }
 
 // pnKernel draws the kernel: whether it is on disk and running, how many
@@ -188,10 +210,14 @@ function pnKernel(s) {
   line.append(el("div", "who", t("mihomo {version}", { version: s.version })));
   const on = s.running;
   const listening = (s.nodes || []).filter((n) => n.picked).length;
+  // a start under way: the ports answer again when it ends, which is as
+  // long as the slowest node needs
+  const starting = !!s.starting || !!pnWriting;
   if (!s.downloaded) line.append(el("span", "sub", t("Fetched the first time it starts")));
   if (on) line.append(el("span", "sub", t("{n} nodes are listening", { n: listening })));
   const btn = el("button", "text" + (on ? " danger" : " primary"), on ? t("Stop") : t("Start the kernel"));
   btn.type = "button";
+  btn.disabled = starting;
   // the kernel starts with nothing picked too: it is magpie's own process,
   // and a node is what it carries, not whether it runs
   btn.onclick = () => pnWrite("nodes/kernel", { action: on ? "stop" : "start" });
@@ -201,10 +227,12 @@ function pnKernel(s) {
     // a vendor's rewritten list are what a running kernel must be told
     const again = el("button", "text", t("Restart the kernel"));
     again.type = "button";
+    again.disabled = starting;
     again.onclick = () => pnWrite("nodes/kernel", { action: "restart" });
     line.append(again);
   }
   box.append(line);
+  if (starting) box.append(el("div", "hint", t("Restarting the kernel…")));
   if (on && !listening) box.append(el("div", "hint", t("The kernel runs, carrying no node: give one a port below, and an account can go out through it.")));
   if (!on && listening) box.append(el("div", "hint", t("A node has a port, but the kernel is stopped: nothing is listening on it until it starts.")));
   const auto = el("label", "row");
@@ -647,7 +675,7 @@ function pnNodeRow(s, n, subs, use) {
       : n.serves
         ? t("This node answers on another's port: give that port back first")
         : t("Give this node a port, so an account or key can go out through it");
-    port.disabled = !!n.serves && !n.picked;
+    port.disabled = pnBusy || (!!n.serves && !n.picked);
     port.onclick = () => pnPickNode(s, n);
     cell.append(port);
     // its own node went quiet and the port is served by another: moving it

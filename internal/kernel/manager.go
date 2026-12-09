@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -36,6 +37,12 @@ type Manager struct {
 	tests map[string]Test
 	fails map[string]int
 	run   *testRun
+	// starting is set while a start is under way: the plan is made, the
+	// configuration checked, the old kernel stopped and the new one
+	// waited for, which takes as long as the slowest port needs to answer
+	// (up to 20s). The page reads it to say so instead of showing the
+	// kernel stopped for that long.
+	starting atomic.Bool
 }
 
 // testRun is a test in progress: how many nodes it has, how many are left,
@@ -659,6 +666,11 @@ func normalizePicks(picks []Pick) []Pick {
 	return out
 }
 
+// Starting is whether a start is under way: the kernel is being restarted
+// on a new plan, and its ports answer again when it ends (Restarting is
+// what the page reads).
+func (m *Manager) Starting() bool { return m.starting.Load() }
+
 // Running is the plan the kernel runs, nil when it isn't up.
 func (m *Manager) Running() *Plan {
 	m.mu.Lock()
@@ -688,6 +700,8 @@ func (m *Manager) Start(ctx context.Context) (*Plan, error) {
 }
 
 func (m *Manager) startLocked(ctx context.Context) (*Plan, error) {
+	m.starting.Store(true)
+	defer m.starting.Store(false)
 	s := m.state
 	merged := Merge(m.docs(s))
 	// a port whose node stopped answering is pinned to the node that serves

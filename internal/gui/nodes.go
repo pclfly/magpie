@@ -50,8 +50,12 @@ type nodesState struct {
 	// each picked one has and the last test of it.
 	Nodes []kernel.NodeInfo `json:"nodes"`
 	// Running says whether the kernel is up, and Testing the test going on
-	// now (the page reads it again while there is one).
+	// now (the page reads it again while there is one). Starting says a
+	// start is under way: a pick, a node turned off or the kernel's own
+	// button restarts it, which takes as long as the slowest port needs to
+	// answer, and the page says so rather than showing it stopped.
 	Running   bool            `json:"running"`
+	Starting  bool            `json:"starting,omitempty"`
 	AutoStart bool            `json:"autoStart"`
 	Testing   *kernel.TestRun `json:"testing,omitempty"`
 	// FetchedAt is when any subscription was last read, and Error why the
@@ -543,6 +547,7 @@ func nodesDrawing(m *kernel.Manager, plan *kernel.Plan, why string) nodesState {
 		plan = m.Running()
 	}
 	out.Running = plan != nil
+	out.Starting = m.Starting()
 	state := m.State()
 	out.AutoStart = state.AutoStart
 	out.Subscriptions = m.Sources()
