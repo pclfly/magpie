@@ -147,6 +147,17 @@ func creditUnit(s string) string {
 // "· 300 即将过期", JoyCode's "· 剩余 …") is cut before it is read.
 var creditsDisplay = lazyre.New(`(?i)^\s*([$¥￥€])?\s*([\d.,]*\d(?:e[+-]?\d+)?)\s*([kmb]\b|万|亿)?\s*/\s*([$¥￥€])?\s*([\d.,]*\d(?:e[+-]?\d+)?)\s*([kmb]\b|万|亿)?\s*(.*?)\s*$`)
 
+// creditsLeft is a display that tells only what is left, as a plugin's
+// "剩余 5000" does (Loomy's daily window, whose plugin sends the rest and
+// its share, no total). The figure follows the word; a word naming tokens
+// or requests is not credits, and a word naming a unit says which.
+var creditsLeft = lazyre.New(`(?i)^\s*([$¥￥€])?\s*([\d.,]*\d(?:e[+-]?\d+)?)\s*([kmb]\b|万|亿)?\s*(.*?)\s*$`)
+
+// leftWord is a display's word for "what is left", as plugins write it:
+// a figure after it counts as credits unless a word after the figure names
+// something else (tokens, requests)
+var leftWords = []string{"剩余", "剩餘", "残り", "left", "remaining"}
+
 func creditsNumber(n, scale string) (float64, bool) {
 	if strings.Count(n, ".") > 1 {
 		return 0, false
@@ -200,6 +211,41 @@ func displayCredits(d string) (used, total float64, unit string, ok bool) {
 	return u, t, unit, true
 }
 
+// leftCredits reads a display that tells only what is left ("剩余 5000"):
+// the figure, and the unit its sign or a word in it names ("" for none).
+// A word naming anything else (tokens, requests) is not credits.
+func leftCredits(d string) (float64, string, bool) {
+	if i := strings.Index(d, "·"); i >= 0 {
+		d = d[:i]
+	}
+	d = strings.TrimSpace(d)
+	low := strings.ToLower(d)
+	for _, word := range leftWords {
+		if strings.HasPrefix(low, word) {
+			d = strings.TrimSpace(d[len(word):])
+			break
+		}
+	}
+	m := creditsLeft.FindStringSubmatch(d)
+	if m == nil {
+		return 0, "", false
+	}
+	n, ok := creditsNumber(m[2], m[3])
+	if !ok {
+		return 0, "", false
+	}
+	unit := ""
+	switch {
+	case m[1] != "":
+		unit = creditUnit(m[1])
+	case m[4] != "" && creditUnit(m[4]) == "":
+		unit = "-" // a word, and not credits: tokens, requests
+	case m[4] != "":
+		unit = creditUnit(m[4])
+	}
+	return n, unit, true
+}
+
 // creditOf is w as a credits window, when it is one: a count of used
 // against granted, in credits or money.
 func creditOf(w QuotaWindow) (creditWindow, bool) {
@@ -210,16 +256,34 @@ func creditOf(w QuotaWindow) (creditWindow, bool) {
 	shown := ""
 	if w.Limit > 0 {
 		c.used, c.total = w.Amount, w.Limit
-	} else {
-		u, t, unit, ok := displayCredits(w.Display)
-		if !ok {
-			return creditWindow{}, false // a share alone
-		}
+	} else if u, t, unit, ok := displayCredits(w.Display); ok {
 		c.used, c.total, shown = u, t, unit
+	} else if left, unit, ok := leftCredits(w.Display); ok && w.Used >= 0 && w.Used < 100 {
+		// a display that tells only what is left, and the window its share:
+		// used of total from the two (Loomy's daily window, whose plugin
+		// sends the rest and 0% used, no total)
+		if unit == "-" {
+			return creditWindow{}, false // tokens, requests
+		}
+		shown = unit
+		c.used = w.Used / 100 * (left / (1 - w.Used/100))
+		c.total = left + c.used
+		if w.Used == 0 {
+			c.used, c.total = 0, left
+		}
+	} else {
+		return creditWindow{}, false // a share alone
 	}
 	switch {
 	case w.Unit != "":
 		c.unit = creditUnit(w.Unit)
+	case shown == "" && w.Limit == 0 && strings.HasPrefix(strings.TrimSpace(w.Display), "剩余"):
+		// only what is left was said, with no unit: the word that says it
+		// counts as credits, unless the display says tokens or requests
+		_, unit, ok := leftCredits(w.Display)
+		if ok && unit != "-" {
+			c.unit = "credits"
+		}
 	case shown == "" && w.Limit > 0:
 		// amount of limit and no unit: the display may still say it
 		if _, _, unit, ok := displayCredits(w.Display); ok {

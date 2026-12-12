@@ -54,6 +54,7 @@ func (f *fakeTree) Wait() error {
 func withFakeTree(t *testing.T, listenPorts []int) {
 	t.Helper()
 	was := startTree
+	wasClear := clearPorts
 	held := map[int]net.Listener{}
 	startTree = func(cmd *exec.Cmd) (Tree, error) {
 		for _, p := range listenPorts {
@@ -78,7 +79,11 @@ func withFakeTree(t *testing.T, listenPorts []int) {
 		}
 		return newFakeTree(), nil
 	}
-	t.Cleanup(func() { startTree = was })
+	// the stand-in holds its ports from the first start on, as a kernel
+	// left running does: a start here neither ends a process on the
+	// machine running the test nor waits for ports the stand-in holds
+	clearPorts = func(context.Context, []int) error { return nil }
+	t.Cleanup(func() { startTree = was; clearPorts = wasClear })
 }
 
 func itoa(p int) string {

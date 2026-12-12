@@ -14,15 +14,19 @@ import (
 // Tests only: magpie never calls it.
 func StubForTest(binary string) (restore func()) {
 	wasStart, wasEnsure, wasTest, wasProbe, wasAnswer := startTree, ensureFn, testConfigFn, probeFn, portsAnswer
+	wasClear := clearPorts
 	startTree = func(*exec.Cmd) (Tree, error) { return &stubTree{kill: make(chan struct{})}, nil }
 	ensureFn = func(context.Context) (string, error) { return binary, nil }
 	testConfigFn = func(context.Context, string, *Plan) error { return nil }
 	probeFn = func(context.Context, *Kernel, string) (int64, error) { return 0, errStubNoDelay{} }
 	// a stand-in process listens on nothing: the ports it was given are
-	// taken as answered
+	// taken as answered, and nothing is ended on the machine running the
+	// test to make room for them
 	portsAnswer = func([]int) bool { return true }
+	clearPorts = func(context.Context, []int) error { return nil }
 	return func() {
 		startTree, ensureFn, testConfigFn, probeFn, portsAnswer = wasStart, wasEnsure, wasTest, wasProbe, wasAnswer
+		clearPorts = wasClear
 	}
 }
 

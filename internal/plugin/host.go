@@ -1510,6 +1510,12 @@ func startOn(ctx context.Context, bun string) (*host, bool, error) {
 // the app's host when that restarts (#5187).
 func ServePages(on bool) { noPageServices.Store(!on) }
 
+// ServesPages says what ServePages last set: whether this magpie serves
+// plugins' pages, and so keeps running to own what a plugin starts. A
+// plugin that would leave a process of its own running asks before it
+// starts one: a command that does its work and ends has nobody to stop it.
+func ServesPages() bool { return !noPageServices.Load() }
+
 var noPageServices atomic.Bool
 
 // hostOptions are the options the host hands the plugin at target. In a

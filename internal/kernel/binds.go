@@ -25,6 +25,13 @@ var ErrNoWriter = errors.New("no providers' file to write a bind to")
 // magpie's providers aren't there.
 var ProviderProxyWrite func(id, addr string) error
 
+// ProviderExists says whether a provider of that id is there, on or off,
+// set by the providers' own package (internal/provider's init) like the
+// writes: the kernel never reads providers.json itself. nil where magpie's
+// providers aren't there (a test of this package alone), and then no bind
+// is taken out for want of a provider.
+var ProviderExists func(id string) bool
+
 // NodeForAddress is the pick whose port addr is, and whether the running
 // kernel listens there: what a sign-in through a node is kept as, so the
 // account follows that node when the port it is given moves.
@@ -192,6 +199,7 @@ func (m *Manager) applyBindsLocked(plan *Plan) (stale []Bind, err error) {
 		return nil, ErrNoWriter
 	}
 	m.adoptBindsLocked(plan)
+	m.dropGoneProvidersLocked()
 	for _, b := range m.state.Binds {
 		binding, ok := plan.BindingFor(b.Sub, b.Node)
 		if !ok {
@@ -207,6 +215,40 @@ func (m *Manager) applyBindsLocked(plan *Plan) (stale []Bind, err error) {
 		}
 	}
 	return stale, nil
+}
+
+// dropGoneProvidersLocked takes out of the state the binds of providers
+// that are gone: nothing could write their address, since the provider
+// isn't there to hold one, and the page has no provider to take them back
+// on — so every start would ask again and say so. A provider that is
+// switched off is still there, and its binds wait for it.
+func (m *Manager) dropGoneProvidersLocked() {
+	if ProviderExists == nil || len(m.state.Binds) == 0 {
+		return
+	}
+	kept := make([]Bind, 0, len(m.state.Binds))
+	gone := map[string]bool{}
+	for _, b := range m.state.Binds {
+		if !ProviderExists(b.Provider) {
+			gone[b.Provider] = true
+			continue
+		}
+		kept = append(kept, b)
+	}
+	if len(gone) == 0 {
+		return
+	}
+	m.state.Binds = kept
+	if err := SaveState(m.state); err != nil {
+		m.log.Printf("kernel: taking out the binds of the providers that are gone: %v", err)
+		return
+	}
+	names := make([]string, 0, len(gone))
+	for id := range gone {
+		names = append(names, id)
+	}
+	sort.Strings(names)
+	m.log.Printf("kernel: took out the binds of %s: the provider is gone", strings.Join(names, ", "))
 }
 
 // lessBind orders binds as the page lists them: by provider, then the

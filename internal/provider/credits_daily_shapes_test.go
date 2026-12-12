@@ -61,12 +61,18 @@ func TestCreditWindowShapes(t *testing.T) {
 		{"Cline", `{"name":"Credits","used":25,"limit":40,"amount":10,"display":"10 / 40"}`, true, 10, 40, "credits"},
 		// trae (global): dollars by its unit
 		{"Trae", `{"name":"Dollar Usage","used":30,"amount":6,"limit":20,"unit":"usd"}`, true, 6, 20, "usd"},
+		// loomy: only what is left in the display, its share in used, no total
+		{"Loomy daily, nothing used", `{"name":"每日赠送","used":0,"span":86400,"display":"剩余 5000"}`, true, 0, 5000, "credits"},
+		{"Loomy daily, half used", `{"name":"每日赠送","used":50,"span":86400,"display":"剩余 2500"}`, true, 2500, 5000, "credits"},
+		{"Loomy daily, a few used", `{"name":"每日赠送","used":20,"span":86400,"display":"剩余 4000"}`, true, 1000, 5000, "credits"},
 		// not credits
 		{"Devin's ACUs", `{"name":"ACUs","used":5,"display":"12.5 / 250 ACUs"}`, false, 0, 0, ""},
 		{"a share alone", `{"name":"Cursor Models","used":40}`, false, 0, 0, ""},
 		{"CodeArts' free tokens", `{"name":"免费额度","used":10,"display":"10万 / 100万","amount":100000,"limit":1000000,"unit":"tokens","aside":true}`, false, 0, 0, ""},
 		{"ZCode's prompts", `{"name":"5 hours","used":10,"amount":20,"limit":200,"display":"20 / 200","span":18000}`, false, 0, 0, ""},
 		{"AutoClaw's balance", `{"name":"积分余额","used":0,"aside":true,"display":"1200"}`, false, 0, 0, ""},
+		{"a rest counted in tokens", `{"name":"Tokens","used":20,"display":"剩余 4000 tokens"}`, false, 0, 0, ""},
+		{"a rest with its share spent", `{"name":"每日赠送","used":100,"span":86400,"display":"剩余 0"}`, false, 0, 0, ""},
 		{"Cline's credits used", `{"name":"Credits","used":0,"aside":true,"display":"12 credits used"}`, false, 0, 0, ""},
 		{"no figures", `{"name":"Credits","used":100,"display":"no credits left"}`, false, 0, 0, ""},
 		{"nothing granted", `{"name":"Credits","used":0,"display":"0 / 0"}`, false, 0, 0, ""},

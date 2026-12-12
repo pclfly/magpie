@@ -18,11 +18,11 @@ can see which node is worth binding.
 | The configuration's shape | The document keeps the nodes' own fields and drops what would decide a request or reach the kernel: `external-controller`, `secret`, `tun`, `dns`, `hosts`, `rule-providers`, `proxy-groups`, the vendor's own listeners and ports, and its rules (replaced by `MATCH,DIRECT`, since every request arrives through a listener already pinned to a node). `allow-lan` stays false. | [`config.go`](../../internal/kernel/config.go) |
 | The binary | mihomo `v1.19.34`, fetched on first use into `cache/kernel/<version>/`, for windows/amd64, windows/arm64, linux/amd64 and linux/arm64. mihomo publishes no checksum file beside a release, so each file's SHA-256 is pinned in `builds`; a build whose checksum isn't pinned is refused rather than run unverified, and a download whose bytes don't match is discarded before it is unpacked. amd64 takes the `compatible` build, which runs where the vendor's default needs newer instructions. | [`binary.go`](../../internal/kernel/binary.go) |
 | The control interface | `Start` starts the kernel with the plan's configuration plus one `external-controller` magpie writes for itself: `127.0.0.1`, a port free at that start and outside the nodes' range, and a secret made for that start (`WithControl`). It is how a node is tested without a listener of its own, which is what lets a hundred-node list be measured on a 512-port range. It is in the configuration file the kernel runs and nowhere else: not in `kernel.json`, not in an API answer, not on the page. | [`run.go`](../../internal/kernel/run.go), [`probe.go`](../../internal/kernel/probe.go) |
-| Running | `Start` writes the configuration and runs the binary with `-f`/`-d`, in a process tree of its own (`proc.StartTree`: a job on Windows, a session on Unix), so magpie exiting ends it. It waits until every planned port answers, or the process ends first, and reports the process's own ending then. `TestConfig` asks mihomo `-t` before anything starts, so a vendor's broken node is a message there rather than a kernel that fails every request through one port. | [`run.go`](../../internal/kernel/run.go) |
+| Running | `Start` writes the configuration and runs the binary with `-f`/`-d`, in a process tree of its own (`proc.StartTree`: a job on Windows, which ends with magpie; a session on Unix, which does not). So a start first ends the kernels no live magpie owns and waits for the ports the plan binds to be free (`clearPorts`, [`leftovers.go`](../../internal/kernel/leftovers.go)): a kernel left behind by a magpie that is gone — a command that did its work, one that was killed — would otherwise hold those ports and answer for the kernel just started. The processes are listed by `proc.Family`, which reads `/proc` where `ps` isn't there to ask (a minimal container image). It then waits until every planned port answers, or the process ends first, and reports the process's own ending then. `Stop` says whether the process ended; one that didn't is ended by the next start. `TestConfig` asks mihomo `-t` before anything starts, so a vendor's broken node is a message there rather than a kernel that fails every request through one port, and a `-t` run asked for without a deadline of its own gets `testConfigWait`. | [`run.go`](../../internal/kernel/run.go) |
 | The manager | `Manager` holds the state saved in `kernel.json` (the subscriptions, the nodes picked from each, `autoStart`), starts and stops the one kernel, and on `Refresh` drops the picks a new list no longer has. A subscription the vendor refuses keeps the copy kept of it rather than taking every bound account offline. | [`manager.go`](../../internal/kernel/manager.go) |
 | Testing | `Test` measures the delay through each pick in the background, eight at a time, and records each as it lands, so a page testing a vendor's eighty nodes isn't one long request. A test asks the kernel's control interface (`/proxies/<name>/delay`) to reach `http://www.gstatic.com/generate_204` through that node within five seconds: the kernel makes the connection, which is the only way to measure a node with no listener. Results are kept in memory with the time they were measured. | [`probe.go`](../../internal/kernel/probe.go), [`manager.go`](../../internal/kernel/manager.go) |
-| The plugin | `plugins/proxynodes` is the one owner of the process: `Apply` makes the manager, `Serve`s it for the API and the page, starts `WatchHealth` (cancelled on dispose), and `Stop`s it on dispose, so turning the plugin off ends the kernel. `autoStart` in `kernel.json` starts it at magpie's start, in the background: a subscription last read more than a day ago is fetched first, and the nodes that have ports are measured once the kernel is up. `InUse` counts the nodes picked, which keeps the plugin on while an account is bound. | [`proxynodes.go`](../../plugins/proxynodes/proxynodes.go) |
-| The gate | `kernel.Serve`/`Served`/`Current` hold the manager the plugin put in place. Off, the API answers that the plugin is off rather than starting or stopping a kernel nothing owns. | [`serve.go`](../../internal/kernel/serve.go) |
+| The plugin | `plugins/proxynodes` is the one owner of the process: `Apply` makes the manager, `Serve`s it for the API and the page and keeps the function that takes it out (a disposed plugin's manager is retired, and starts no kernel), starts `WatchHealth` (cancelled on dispose), and `Stop`s it on dispose, so turning the plugin off ends the kernel. `autoStart` in `kernel.json` starts it at magpie's start, in the background, and only where magpie serves (`plugin.ServesPages`): a command that does its work and ends starts none, since nothing would stop the kernel it left. A subscription last read more than a day ago is fetched first, and the nodes that have ports are measured once the kernel is up; the start runs on the plugin's own context, so one under way when the plugin goes ends with it. `InUse` counts the nodes picked, which keeps the plugin on while an account is bound. Magpie stopping disposes of the plugins (`pluginrt.Stop`), which ends the kernel. | [`proxynodes.go`](../../plugins/proxynodes/proxynodes.go) |
+| The gate | `kernel.Serve`/`Served`/`Current` hold the manager the plugin put in place. Off, the API answers that the plugin is off rather than starting or stopping a kernel nothing owns. A manager taken out — another `Serve` replaced it, or the plugin was disposed — is retired: it starts no kernel after that, whatever still asks it to. | [`serve.go`](../../internal/kernel/serve.go) |
 | The API | `/api/nodes` (the state, the subscriptions, the nodes, the kernel, the test in progress), `/api/nodes/subscription` (a subscription added, saved under its id, imported from a file, deleted, turned on or off, or fetched again — `op` is `add`, `save`, `import`, `delete`, `enable` or `refresh`; an import sends the file's `file` name and its `content`), `/api/nodes/picked` (the nodes picked; the kernel restarted on the new plan), `/api/nodes/kernel` (start, stop, restart — a restart is a start, the plan made again), `/api/nodes/autostart`, `/api/nodes/off` (a node turned off, or back on; the kernel restarted), `/api/nodes/standin` (a port moved onto another node, or back onto its own — what the page's Move back does, and what `WatchHealth` does by itself), `/api/nodes/bind` (an account or a key to a node, or back to the provider's — or `targets`, several at once, which is the page's ticked rows — a key is named by the id its list gives it, `provider.KeyID`, which is what `keyProxies` keeps, and the answer is the drawing: the page takes every write's answer as its state), `/api/nodes/provider` (a provider's own row set to a node's port, or back to the settings' proxy), and `/api/nodes/test` (the delay through the nodes named). A bind is refused unless the kernel is running on that node: one picked but not started would fail every request through it. | [`nodes.go`](../../internal/gui/nodes.go) |
 | A provider's own row | A provider's row — the Proxy line its editor shows — set to a node's port, or back to the settings' proxy: `/api/nodes/provider`, written to `providers.json` as the editor's Custom would be, so the row and the page say the same thing. The accounts and keys with no node of their own go through it; a row whose port moved is set again from the page rather than followed by a bind. It needs the kernel running, as a bind does. | [`nodes.go`](../../internal/gui/nodes.go), [`kernel_binds.go`](../../internal/provider/kernel_binds.go) |
 | The page | A `nav.page` part in `assets/plugins/proxynodes/`: the kernel's state and its start, stop and restart buttons, the subscriptions with their node counts, the count a word keeps out, last read and on/off, the form a subscription is added or edited in (its address or a file of the user's own, its user agent, its words), the nodes with their delays, a switch for whether each is carried, a tick for a test and the port each picked one has — filterable by subscription — and the accounts and keys grouped under their provider — five or more of them start folded away, its head showing and hiding them, and its own row stays out of the fold — filterable by it and by the node they go out through (the accounts on one node ticked together and taken to another), ticked to take one node together, each choosing the node it goes out through, and each provider's own row — the Proxy line its editor shows — set to a node's port here too. It reads itself again while a test runs. | [`client.js`](../../internal/gui/assets/plugins/proxynodes/client.js) |
@@ -35,6 +35,14 @@ choice (`provider.ProxyChoice`) sends that account through that node with
 no change to the gateway at all. The port comes from the **plan**, never
 from the name alone: a node whose port another stepped over would
 otherwise be given an address nothing listens on.
+
+A bind of a provider that is gone is taken out of the state at the next
+start (`ProviderExists`, set by `internal/provider` like the writes):
+nothing could write its address, since the provider isn't there to hold
+one, and the page has no provider to take it back on, so every start would
+ask again and say so. A provider that is switched off is still there, and
+its binds wait for it; a bind whose *node* is gone stays, as the page's to
+fix.
 
 ## A port whose node stops answering
 
@@ -90,9 +98,19 @@ configuration per node and not a port.
 - The kernel listens on loopback only, and never on the gateway's port
   (3425) or the window's (3426 and up): `PortFirst` is 20001. Its control
   interface is loopback too, on a port no node's listener may take.
+- One kernel serves one plan, and one machine holds one kernel: a start
+  ends the kernels no live magpie owns (a magpie that is gone, and its own
+  lost one) and refuses a port another process holds, naming it. A kernel
+  another magpie is running is left to it.
 - One kernel serves one plan: every turned-on subscription's nodes are in
   it. A subscription whose nodes have ports can't be turned off or deleted
   until they are given back — those ports are where accounts go out today.
+- The nodes list's tabs are All, Enabled (carried: not turned off and not
+  filtered out), Listening (a picked node with its address, while the
+  kernel runs), Not listening (no port, or the kernel stopped) and Failed
+  (its last test failed; a node never tested is not failed)
+  (`pnNodeMatch` in [`client.js`](../../internal/gui/assets/plugins/proxynodes/client.js),
+  `plugin-proxynodes-tabs.test.cjs`).
 - Two subscriptions can name a node alike. The kernel's name for the
   second is `name (subscription)`; the page, the picks and the bindings
   never use the kernel's name, only the subscription's.
@@ -100,7 +118,7 @@ configuration per node and not a port.
 ## Verification
 
 ```sh
-go test -tags nogui ./internal/kernel ./internal/gui ./internal/cli ./internal/pluginrt
+go test -tags nogui ./internal/kernel ./internal/gui ./internal/cli ./internal/pluginrt ./plugins/proxynodes
 node --test internal/gui/tests/i18n-keys.test.cjs
 ```
 
@@ -147,8 +165,22 @@ build is added without its SHA-256. `TestNodesOffSaysSo` holds that the API
 answers "off" with the plugin off rather than acting,
 `TestANodesBindNeedsARunningKernel` holds the refusal,
 `TestAnUnbindNeedsNoKernel` that taking a binding back needs nothing
-running, and `TestANodesTestMeasuresThePickedOnes` that the page's Test
+running, `TestABindOfAProviderThatIsGoneIsTakenOut` that a bind of a
+provider that is gone is taken out of the state and never written again,
+`TestABindOfAProviderThatIsThereIsKeptWhenItsNodeIsGone` that one whose
+provider is there is kept whatever its plan can't carry, and
+`TestANodesTestMeasuresThePickedOnes` that the page's Test
 button measures what it was given and the page reads the answers back.
+`TestLeftoverKernelsAreTheOnesNoLiveMagpieOwns` holds which kernels a start
+ends (a magpie that is gone, and this process's own lost one; not another
+magpie's, not a mihomo of the user's own, not a process that only names the
+folder), `TestAStartRefusesAPortAnotherProcessHolds` that a port another
+process holds is refused rather than answered for, `TestAStartOnFreePortsRuns`
+that a start on free ports runs, `TestAManagerTheGateTookOutStartsNoKernel`
+and `TestAManagerAnotherOneReplacedStartsNoKernel` that a manager the gate
+took out starts nothing, and `TestACommandThatEndsStartsNoKernel`
+(`plugins/proxynodes`) that a command which does its work and ends starts no
+kernel.
 `plugin-proxynodes-bind.test.cjs` (the browser suite) holds that a row says
 the node just chosen: the bind's answer is the page's state, and a row's
 node is read from the binds, so a page that kept the ones it first read
@@ -191,6 +223,9 @@ them by hand:
 | `internal/gui/assets/app.js` | the sign-in sheet offers a page's nodes, and an account add holds its page until a proxy is picked | the sign-in half |
 | `internal/gui/assets/i18n.js` | the words `app.js` says for it | the core's words are the core's |
 | `internal/cli/settings_parity_test.go` | the routes in `notYet` | every route is named there |
+| `internal/plugin/host.go` | `ServesPages` | the plugin asks whether this magpie serves, before it starts a kernel |
+| `internal/pluginrt/config.go` | `Stop` | magpie stopping disposes of the plugins, which ends the kernel |
+| `internal/cli/main.go` | `pluginrt.Stop()` as the command ends | what a plugin registered for "magpie stops" runs |
 | `internal/gui/core_budget_test.go` | its byte budget | a core script's budget is met or raised by name |
 | `internal/gui/builtins_test.go` | one more built-in | the count and the Essentials list |
 | `docs/subsystems/README.md` | one row | the index |

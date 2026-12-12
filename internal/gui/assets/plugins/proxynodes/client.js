@@ -83,9 +83,9 @@ let pnProvFilter = "*";
 let pnProvOpen = new Map();
 // from how many accounts a provider's own list starts folded away
 const PN_FOLD = 5;
-// which nodes the list shows: all, the ones whose last test passed (ok), the
-// ones it failed (failed), the carried ones (on) or the turned-off and
-// filtered ones (off)
+// which nodes the list shows: all, the carried ones (on), the ones with a
+// port the kernel listens on now (listening), the ones without one
+// (unlistening) or the ones whose last test failed (failed)
 let pnNodeFilter = "all";
 // which node's accounts the account list below shows: "*" every one, "own"
 // the ones on the provider's own proxy, or a node by pnKey — the accounts
@@ -474,7 +474,7 @@ function pnNodes(s) {
   const subs = (s.subscriptions || []).filter((x) => x.enabled);
   const all = (s.nodes || []);
   const inSub = pnSubFilter === "*" ? all : all.filter((n) => n.sub === pnSubFilter);
-  const nodes = inSub.filter((n) => pnNodeMatch(n, pnNodeFilter));
+  const nodes = inSub.filter((n) => pnNodeMatch(n, pnNodeFilter, s.running));
   const head = el("div", "row-head");
   head.append(el("span", "label", t("Subscription nodes")));
   head.append(el("span", "note", t("{n} listed", { n: nodes.length })));
@@ -536,9 +536,8 @@ function pnNodes(s) {
   // the list is a hundred rows on a real subscription: what is failing, what
   // is carried and what is off are each a click away
   const tabs = segs([
-    ["all", t("All")], ["ok", t("Available")], ["failed", t("Failed")],
-    ["on", t("Enabled")], ["off", t("Off")],
-  ], pnNodeFilter, (v) => {
+    ["all", t("All")], ["on", t("Enabled")], ["listening", t("Listening")], ["unlistening", t("Not listening")], ["failed", t("Failed")],
+  ], pnNodeFilter === "ok" || pnNodeFilter === "off" ? "all" : pnNodeFilter, (v) => {
     pnNodeFilter = v;
     pnListTop = 0;
     pnDraw();
@@ -592,18 +591,26 @@ window.signInExtraProxies = () => {
     .map((n) => ({ v: n.address, name: pnNodeLabel(n, s.subscriptions), literalName: true, note: t("through the kernel") }));
 };
 
-// pnNodeMatch is whether a node is in the tab picked: all, the ones whose
-// last test passed, the ones it failed, the carried ones, the turned-off and
-// filtered ones. A node never tested is neither passed nor failed.
-function pnNodeMatch(n, tab) {
+// pnNodeMatch is whether a node is in the tab picked: all, the carried
+// ones (enabled), the ones with a port (listening), the ones without one
+// (not listening) and the ones whose last test failed. A node never tested
+// is not failed; a node turned off or filtered out is neither enabled nor
+// listening, and is in Not listening with the ones that simply have no
+// port.
+function pnNodeMatch(n, tab, running) {
   switch (tab) {
-    case "ok": return !!n.test && !n.test.error;
-    case "failed": return !!n.test && !!n.test.error;
     case "on": return !n.off && !n.filtered;
-    case "off": return !!(n.off || n.filtered);
+    case "listening": return !!running && pnListening(n);
+    case "unlistening": return !running || !pnListening(n);
+    case "failed": return !!n.test && !!n.test.error;
     default: return true;
   }
 }
+
+// pnListening is whether a node has a port the kernel listens on now: a
+// picked node with its address, while the kernel runs, as the sign-in sheet
+// reads it (window.signInExtraProxies)
+const pnListening = (n) => !!n.picked && !!n.address;
 
 // pnNodeLabel is a node as the page names it: its subscription's name, then
 // its own. Two vendors' lists have nodes called alike, and a name alone

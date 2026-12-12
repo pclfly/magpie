@@ -18,18 +18,23 @@ var (
 
 // Serve puts m in place as the kernel's manager, and answers the function
 // that takes it out: the plugin's OnDispose. A second Serve replaces the
-// first, which stops as it is replaced (the plugin restarted).
+// first, which stops as it is replaced (the plugin restarted). A manager
+// taken out is retired: it starts no kernel after that, whatever still
+// asks it to — a start that was under way when the plugin went, or a
+// health round of a manager nothing serves any more.
 func Serve(m *Manager) (remove func()) {
 	gateMu.Lock()
 	was := served
 	served = m
 	gateMu.Unlock()
 	if was != nil && was != m {
+		was.retire()
 		was.Stop()
 	}
 	var once sync.Once
 	return func() {
 		once.Do(func() {
+			m.retire()
 			gateMu.Lock()
 			if served == m {
 				served = nil

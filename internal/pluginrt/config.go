@@ -408,3 +408,13 @@ func Running() *Runtime {
 	defer defMu.Unlock()
 	return def
 }
+
+// Stop disposes of every plugin the process's runtime has applied, as
+// magpie stops: what a plugin registered for "when the plugin is turned
+// off or magpie stops" (Ctx.OnDispose) runs then. A plugin that started a
+// process of its own ends it; one that started nothing is untouched.
+func Stop() {
+	if rt := Running(); rt != nil {
+		rt.Stop()
+	}
+}

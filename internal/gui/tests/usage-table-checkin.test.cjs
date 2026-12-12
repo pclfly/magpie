@@ -97,8 +97,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.ok(say.includes(IN[lang]) && say.includes("+50") && say.includes(STREAK[lang]), say);
         assert.equal(await wb.locator(".ci-auto").innerText(), AUTO[lang]);
         assert.equal(await wb.locator(".ci-auto").getAttribute("aria-pressed"), "false");
-        // its credits are still in the table
-        assert.ok((await wb.locator(".qt-w").allInnerTexts()).join(" ").includes("24%"));
+        // its credits are still in the table, as a count
+        assert.ok((await wb.locator(".qt-w").allInnerTexts()).join(" ").includes("1,200 / 5,000"));
         // WorkBuddy AI and agy have no check-in, so none is drawn
         for (const p of ["workbuddy-ai", "agy-cli"]) {
           assert.equal(await row(p).count(), 1, p);

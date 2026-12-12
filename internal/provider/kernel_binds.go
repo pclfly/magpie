@@ -18,6 +18,16 @@ func init() {
 	kernel.AccountProxyWrite = writeAccountProxy
 	kernel.AccountProxies = accountProxies
 	kernel.ProviderProxyWrite = writeProviderProxy
+	kernel.ProviderExists = providerExists
+}
+
+// providerExists is kernel.ProviderExists: whether providers.json has a
+// provider of that id, on or off. A bind of a provider that is gone can
+// never be written, so the kernel takes it out of its state at the next
+// start rather than asking for it again every time.
+func providerExists(id string) bool {
+	_, err := Find(id)
+	return err == nil
 }
 
 // writeProviderProxy is kernel.ProviderProxyWrite: a provider's own row set

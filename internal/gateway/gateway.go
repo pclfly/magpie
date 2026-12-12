@@ -10222,6 +10222,13 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	// a message_start that counts no prompt tells the request's estimate
 	// (start_usage.go): Grok Build reads the prompt from it alone
 	fill := startFillFor(proto, sse && gather == nil, body)
+	// an upstream's own error frame in the stream, told as a failure a
+	// moment may clear (busy_frame.go); a provider whose errors the user
+	// leaves to the client (errors=pass) has its frames go as they came
+	var busyFrame *busyFrameTidy
+	if sse && gather == nil && !p.PassesErrors() {
+		busyFrame = &busyFrameTidy{}
+	}
 	write := func(b []byte) (int, error) {
 		if wholeHold {
 			if len(heldBody)+len(b) <= 8<<20 {
@@ -10252,6 +10259,9 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 			lines := pending[:i+1]
 			if fill != nil {
 				lines = fill.lines(lines)
+			}
+			if busyFrame != nil {
+				lines = busyFrame.lines(lines)
 			}
 			_, err = w.Write(lines)
 			pending = pending[i+1:]
@@ -10504,6 +10514,13 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	if enumTidy != nil {
 		write(enumTidy.flush())
 	}
+	if busyFrame != nil {
+		// an error event the stream ended without a blank line after: it
+		// goes out as it is said, past the tidy that would hold it again
+		held := busyFrame.flush()
+		busyFrame = nil
+		write(held)
+	}
 	if sse {
 		sniff.drain()
 	} else {
@@ -10512,7 +10529,8 @@ func (s *Server) passthrough(w http.ResponseWriter, r *http.Request, p provider.
 	if sniff.failedNamed != 0 {
 		// the stream's error frame named its own status: the failure is
 		// booked and rested as it (saidStatusHeader, #4855), while the
-		// frame itself goes to the client as it came
+		// frame itself goes to the client as it came, its message told as
+		// one a moment may clear where it is one (busy_frame.go)
 		noteSaidStatus(w, sniff.failedNamed)
 	}
 	if gather != nil {

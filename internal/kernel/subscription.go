@@ -4,12 +4,14 @@
 // (Provider.AccountProxies).
 //
 // The kernel is mihomo, fetched on first use (Fetch) and kept in
-// cache/kernel, started in a process tree of its own (proc.StartTree) so
-// that magpie exiting ends it, and spoken to through two interfaces it
-// writes: one mixed listener per node picked, each pinned to that node,
-// which is where a request arrives, and one control interface on loopback
-// with a secret made for this start, which is how a node is tested without
-// a listener of its own (docs/subsystems/proxy-nodes.md).
+// cache/kernel, started in a process tree of its own (proc.StartTree) and
+// spoken to through two interfaces it writes: one mixed listener per node
+// picked, each pinned to that node, which is where a request arrives, and
+// one control interface on loopback with a secret made for this start,
+// which is how a node is tested without a listener of its own. A session
+// of its own outlives the magpie that started it on Unix, so a start ends
+// the kernels no live magpie owns and waits for the ports it binds
+// (docs/subsystems/proxy-nodes.md).
 package kernel
 
 import (

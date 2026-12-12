@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/kernel"
+	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/pluginrt"
 )
 
@@ -33,21 +34,31 @@ func init() {
 		Apply: func(c *pluginrt.Ctx) error {
 			m := kernel.New()
 			c.OnDispose(m.Stop)
-			kernel.Serve(m)
+			// the gate answers the function that takes this manager out:
+			// dropped, a disposed plugin still hands its manager to the
+			// page, and a manager nothing serves can start a kernel that
+			// nobody owns
+			c.OnDispose(kernel.Serve(m))
 			// the ports are kept answering while magpie runs: a node that
 			// stops answering hands its port to one that does
 			// (kernel.WatchHealth)
 			ctx, stop := context.WithCancel(context.Background())
 			c.OnDispose(stop)
 			go m.WatchHealth(ctx)
-			if !m.State().AutoStart {
+			// a command that does its work and ends starts no kernel: it
+			// would leave one holding the ports behind it, beside the
+			// running magpie's, with nothing to stop it — the rule the
+			// plugin host follows too (#7146)
+			if !m.State().AutoStart || !plugin.ServesPages() {
 				return nil
 			}
 			// a kernel the user asked to start with magpie, started in the
 			// background: a vendor that is slow, or down, mustn't hold up
 			// the window, and the start outlives whatever asked for it
 			go func() {
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+				// of the plugin's own context, so that a start under way
+				// when the plugin goes ends with it
+				ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 				defer cancel()
 				// a subscription last read more than a day ago is fetched
 				// again before the kernel starts on it: a vendor's list

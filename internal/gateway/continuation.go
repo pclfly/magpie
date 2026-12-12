@@ -573,6 +573,11 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 				errNamed = ev.Status
 			}
 			errSent = true
+			// what the agent is told of it: the same words, said as a
+			// failure a moment may clear where it is one, as a relayed
+			// stream's own error frame is (busy_frame.go); the try's record
+			// keeps the vendor's
+			ev.Text = saidRetry(ev.Status, ev.Text)
 		case KStart:
 			// the tries are each billed: the earlier ones' prompts as the
 			// reply's Deferred, their output with this one's (after); the
@@ -900,7 +905,13 @@ func (s *Server) streamTranslated(w http.ResponseWriter, r *http.Request, p prov
 		noteSaidStatus(w, errNamed)
 	}
 	if !errSent {
-		enc.event(Event{Kind: KError, Text: failed, Code: failedCode, Status: errNamed, VendorCode: failedVendor})
+		told := failed
+		if cut {
+			// the upstream's own error event, held while the reply might
+			// go on: told as a relayed stream's is (busy_frame.go)
+			told = saidRetry(errNamed, failed)
+		}
+		enc.event(Event{Kind: KError, Text: told, Code: failedCode, Status: errNamed, VendorCode: failedVendor})
 	}
 	return 200, failed
 }

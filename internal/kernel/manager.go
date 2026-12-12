@@ -43,6 +43,10 @@ type Manager struct {
 	// (up to 20s). The page reads it to say so instead of showing the
 	// kernel stopped for that long.
 	starting atomic.Bool
+	// retired is set when the gate took this manager out — a second Serve
+	// replaced it, or the plugin was disposed: it starts no kernel after
+	// that, whatever still asks it to.
+	retired atomic.Bool
 }
 
 // testRun is a test in progress: how many nodes it has, how many are left,
@@ -69,6 +73,10 @@ func New() *Manager {
 	}
 	return m
 }
+
+// retire marks the manager as taken out of the gate: it starts no kernel
+// from now on (startLocked). Whoever took it out stops the one it has.
+func (m *Manager) retire() { m.retired.Store(true) }
 
 // State is what the user set up, as it is on disk now.
 func (m *Manager) State() State {
@@ -700,6 +708,11 @@ func (m *Manager) Start(ctx context.Context) (*Plan, error) {
 }
 
 func (m *Manager) startLocked(ctx context.Context) (*Plan, error) {
+	if m.retired.Load() {
+		// a start asked for after the plugin went, or after another
+		// manager took its place: its kernel would be one nobody owns
+		return nil, errNotServed
+	}
 	m.starting.Store(true)
 	defer m.starting.Store(false)
 	s := m.state
@@ -777,7 +790,11 @@ func (m *Manager) stopLocked() {
 		m.run = nil
 	}
 	if m.kernel != nil {
-		m.kernel.Stop()
+		if !m.kernel.Stop() {
+			// what didn't end is ended by the next start, which ends
+			// what no live magpie owns (clearPorts)
+			m.log.Printf("kernel: a kernel didn't end within %s; the next start ends what it left", stopWait)
+		}
 		m.kernel = nil
 	}
 }

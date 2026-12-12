@@ -1395,10 +1395,15 @@ made, so the default stays cards. The table (`quotaTable` in
 `quotatable.js`, which app.js imports once it is picked) has a row per
 account in the cards' order, so what the cards hide or merge is hidden or
 merged here too, with the subscription, the account, the four windows most
-accounts have (each as its used or left share, a bar and when it resets,
-from the same `quotaFill` and `quotaText` as the cards, so Used/Left turns
-both) and the rest of an account's windows in a last column; a failed read
-and a balance say so across the windows. A head sorts by it (most used first
+accounts have (each as its own count in amounts where the vendor gives one,
+`countOf`: `quotaCount`'s "6,769 / 13,800 credits", used or left as the page
+shows it, and its used or left share where it doesn't, with a bar and when
+it resets, from the same `quotaFill`, `quotaCount` and `quotaText` as the
+cards, so Used/Left turns both; a window's name over its figure, so the
+figures of a column line up from row to row) and the rest of an account's
+windows in a last column; a failed read and a balance say so across the
+windows. The table is laid out fixed (`table-layout: fixed` in app.css), so a
+column a name makes long does not widen to it and push the rest out of line. A head sorts by it (most used first
 for a window, A first for a name), again the other way, a third time back
 to the cards' order; accounts with nothing in that column stay last.
 A column is how long its windows run, not what they are called
@@ -1419,9 +1424,14 @@ take the four places before any column of a name. A window of no known
 length goes by its name, a pooled one by its pool (`poolWord`): Cursor's
 billing-cycle pools, which the plugin sends no span for, are in Other. A provider with several accounts
 (grouped as its card groups them) is one row (jay68xu on X, #6740): its
-name, how many accounts, and each column's share averaged over the accounts
-that have one; its accounts are rows under it, without the provider's name
-again, folded until the row is clicked. What is open is kept by provider in
+name, how many accounts, and each column's figure over the accounts that
+have one, in the same kind its accounts tell there (`providerFigure`): their
+counts added up when every one tells a count in one unit ("8,369 / 15,900
+credits", `figOf`), their "what is left" added up when every one tells that
+in the same words ("剩余 10,000", `restValue`), else their share averaged
+over them (`mean`), and the same for the Other column's windows; its
+accounts are rows under it, without the provider's name again, folded until
+the row is clicked. What is open is kept by provider in
 localStorage `magpie.quotaTableOpen`. Sorting orders providers by that mean
 (a name or account by its first account) and accounts within each. A column
 no row fills is left out (Account when no account is named; the window
@@ -1433,8 +1443,9 @@ check-in and Check in now, as its first card does; a folded provider's row
 has those two alone (Haoxiang581607 on X: picking the table took the switch
 away).
 See `usage-quota-table.test.cjs`, `usage-table-groups.test.cjs`,
-`usage-table-lengths.test.cjs`, `usage-table-checkin.test.cjs` and
-`TestWithWindowPeriods`.
+`usage-table-lengths.test.cjs`, `usage-table-counts.test.cjs`,
+`usage-table-checkin.test.cjs`, `TestWithWindowPeriods` and
+`TestCreditWindowShapes`.
 
 ### The Sessions page's folders
 
