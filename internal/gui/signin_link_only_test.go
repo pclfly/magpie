@@ -88,6 +88,18 @@ func TestSignInLinkOnlyOpensNothing(t *testing.T) {
 			}
 		}
 	}
+	// A single flow can keep its page closed with the setting off, as the
+	// proxy-first sheet does before the reader explicitly opens the link.
+	for _, way := range ways {
+		body := map[string]any{"linkOnly": true}
+		for k, v := range way.body.(map[string]any) {
+			body[k] = v
+		}
+		n, st := start(way.path, body)
+		if st.State != "waiting" || !strings.HasPrefix(st.URL, "http") || !st.LinkOnly || n != 0 {
+			t.Fatalf("%s: flow kept to its link opened %d pages: %+v", way.name, n, st)
+		}
+	}
 }
 
 // An MCP server's OAuth sign-in from the Library is kept to its link too

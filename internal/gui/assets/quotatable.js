@@ -35,6 +35,8 @@
 // WorkBuddy user who picked it lost the switch (Haoxiang581607 on X). A
 // folded provider's row has the switch alone, its accounts' days being
 // under it.
+import { windowFigure, providerFigure } from "./custom/quotafigures.js";
+
 const TABLE_WINDOWS = 4;
 let sorted = null; // { key, down }
 const opened = new Set(kept("quotaTableOpen", []));
@@ -42,34 +44,6 @@ const opened = new Set(kept("quotaTableOpen", []));
 // the figure a window sorts and bars by: the share as the page shows it
 // (used, or left), -1 when it has none
 const share = (w) => (!w || w.unlimited || quotaNoShare(w) ? -1 : quotaFill(w));
-// countOf: a window's own count in amounts (quotaCount, "355 / 500
-// credits"), used or left as the page shows it; "" for a window that tells
-// only its share. The table says the count where the cards say both, so a
-// points plan reads in points.
-const countOf = (w) => (!quotaNoShare(w) && w.limit > 0 ? quotaCount(w) : "");
-// restOf: a window that tells only what is left, in its own words
-// ("剩余 5000"), as quotaText reads a text window: "" for one that tells a
-// share, a count or nothing. Such a window keeps its figure on the table
-// too, rather than its share alone. A window with a share and only what is
-// left in its display (Loomy's daily window: used 0, no limit, display
-// "剩余 5000") is told as its share alone, so the table says the same
-// figure the cards do: what is left, not how much of it is gone.
-const restOf = (w) => {
-  if (!w.display) return "";
-  if (quotaNoShare(w)) return w.display;
-  return w.used == null || w.limit > 0 || w.amount > 0 ? "" : w.display;
-};
-// restValue: a "what is left" display's figure and the words around it
-// ("剩余 5000" as 5000, before "剩余 ", after ""), so a provider's row can
-// add its accounts' up ("剩余 10,000"); null for one with no figure.
-const restValue = (w) => {
-  const s = restOf(w);
-  const m = s && /[0-9][0-9,.]*/.exec(s);
-  if (!m) return null;
-  const n = parseFloat(m[0].replace(/,/g, ""));
-  if (!Number.isFinite(n)) return null;
-  return { n, before: s.slice(0, m.index), after: s.slice(m.index + m[0].length) };
-};
 // a window's span in hours from its name ("5 hours", "5h", "Weekly",
 // "Month"), Infinity when its name says none
 const spanOf = (name) => {
@@ -121,9 +95,8 @@ function windowCell(w, name) {
   if (!w) return box;
   const text = quotaText(w);
   const bar = share(w) >= 0;
-  const count = countOf(w);
   const top = el("div", "qt-fig");
-  top.append(el("span", "qt-n", count || restOf(w) || (bar ? quotaFill(w) + "%" : text)));
+  top.append(el("span", "qt-n", windowFigure(w, bar ? quotaFill(w) + "%" : text)));
   if (name) top.prepend(el("span", "qt-name", t(name)), " ");
   box.append(top);
   if (bar) {
@@ -189,49 +162,7 @@ function quotaTable(subs) {
     const v = g.rows.filter((r) => !r.sub.off).map((r) => value(r, key)).filter((x) => x >= 0);
     return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : -1;
   };
-  // a column's figures over a provider's accounts, as one figure: their
-  // counts added up when every one tells one ("8,369 / 15,900 credits"),
-  // their "what is left" added up when every one tells that and the same
-  // words around it ("剩余 10,000"), else "" for the mean share to stand in.
-  // The rows below say each account's own figure, so the provider's says
-  // the same kind of figure, never a share where its accounts tell points.
-  const figOf = (ws) => {
-    if (!ws.length) return "";
-    if (ws.every((w) => countOf(w))) {
-      const unit = ws[0].unit || "";
-      if (ws.some((w) => (w.unit || "") !== unit)) return "";
-      const own = (w) => Math.max(0, w.amount || 0);
-      const n = ws.reduce((a, w) => a + (quotaLeft ? Math.max(0, w.limit - own(w)) : own(w)), 0);
-      const of = ws.reduce((a, w) => a + w.limit, 0);
-      return countFormat.format(n) + " / " + countFormat.format(of) + (unit ? " " + t(unit) : "");
-    }
-    const rests = ws.map(restValue);
-    if (rests.every(Boolean) && rests.every((x) => x.before === rests[0].before && x.after === rests[0].after)) {
-      return rests[0].before + countFormat.format(rests.reduce((a, x) => a + x.n, 0)) + rests[0].after;
-    }
-    return "";
-  };
-  const sum = (g, key) => figOf(g.rows.filter((r) => !r.sub.off).flatMap((r) => inCol(r.ws, key)));
-  // providerFigure is a provider's row cell for one column: its accounts'
-  // figures added up, or their share's mean as a bar when they tell only
-  // shares; null (no box) when they tell nothing there. "other" is the
-  // column of every window no shared column takes.
-  const providerFigure = (g, key) => {
-    const ws = g.rows.filter((r) => !r.sub.off).flatMap((r) => (key === "other" ? extra(r) : inCol(r.ws, key)));
-    const fig = figOf(ws);
-    const shares = ws.map(share).filter((x) => x >= 0);
-    const v = shares.length ? Math.round(shares.reduce((a, b) => a + b, 0) / shares.length) : -1;
-    if (!fig && v < 0) return null;
-    const box = el("div", "qt-win");
-    box.append(el("div", "qt-fig", el("span", "qt-n", fig || v + "%")));
-    if (v >= 0) {
-      const track = el("div", "quota-track"), fill = el("i");
-      fill.style.width = v + "%";
-      track.append(fill);
-      box.append(track);
-    }
-    return box;
-  };
+  const figures = (g, key) => providerFigure(g.rows.filter((r) => !r.sub.off).flatMap((r) => key === "other" ? extra(r) : inCol(r.ws, key)), share);
   if (sorted) {
     for (const g of groups) g.rows.sort(by((r) => value(r, sorted.key)));
     groups.sort(by((g) => g.rows.length > 1 && sorted.key !== "sub" && sorted.key !== "acct" ? mean(g, sorted.key) : value(g.rows[0], sorted.key)));
@@ -301,12 +232,12 @@ function quotaTable(subs) {
       else s.append(el("span", "plan qt-count", n));
       if (ci) s.append(ci);
       for (const k of names) {
-        const c = el("td", "qt-w"), fig = providerFigure(g, k);
+        const c = el("td", "qt-w"), fig = figures(g, k);
         if (fig) c.append(fig);
         tr.append(c);
       }
       if (more) {
-        const o = el("td", "qt-w qt-other"), fig = providerFigure(g, "other");
+        const o = el("td", "qt-w qt-other"), fig = figures(g, "other");
         if (fig) o.append(fig);
         tr.append(o);
       }

@@ -1,5 +1,7 @@
 # Code standards
 
+Local extension work follows the official-plugin-first architecture and core integration inventory in [Custom development](custom-development.md). Check the actual source at the current base revision before relying on that inventory.
+
 These rules come from what PR reviews keep asking for. A reviewer checks
 each one, and a PR that doesn't meet one gets a comment saying which. How to
 describe and review a change to a subsystem is in the

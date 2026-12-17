@@ -70,6 +70,8 @@ const (
 	SIWCUsageURL = "https://chatgpt.com/settings/usage"
 )
 
+var siwcClient = &http.Client{Timeout: 30 * time.Second, CheckRedirect: KeepsCredentials}
+
 // siwcNoUsage is what a ChatGPT API account's usage line says when no
 // Codex sign-in of the same ChatGPT account is known (siwcTwin): OpenAI's
 // API tells no plan usage, and Codex's backend does. It used to send the
@@ -413,7 +415,7 @@ func siwcPostToken(ctx context.Context, form url.Values) (siwcTokenReply, error)
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
-	res, err := appClient(30*time.Second, KeepsCredentials).Do(req)
+	res, err := siwcClient.Do(req)
 	if err != nil {
 		return siwcTokenReply{}, err
 	}
@@ -542,7 +544,7 @@ func siwcRevoke(ctx context.Context, c siwcCreds) error {
 	if err != nil {
 		return err
 	}
-	res, err := appClient(30*time.Second, KeepsCredentials).Do(req)
+	res, err := siwcClient.Do(req)
 	if err != nil {
 		return err
 	}
@@ -560,7 +562,7 @@ func siwcRevoke(ctx context.Context, c siwcCreds) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	if res, err = appClient(30*time.Second, KeepsCredentials).Do(req); err != nil {
+	if res, err = siwcClient.Do(req); err != nil {
 		return err
 	}
 	res.Body.Close()
@@ -584,7 +586,7 @@ func siwcFetchModels(ctx context.Context, user string) ([]catalog.Model, error) 
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Access)
-	res, err := appClient(30*time.Second, KeepsCredentials).Do(req)
+	res, err := siwcClient.Do(req)
 	if err != nil {
 		return nil, err
 	}

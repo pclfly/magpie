@@ -148,7 +148,7 @@ func TestOptionalFieldMixedValidation(t *testing.T) {
 }
 
 func TestRefusedOptionalNamesOnlyUnsupportedFields(t *testing.T) {
-	request := []byte(`{"store":false,"metadata":{"session":"synthetic"},"service_tier":"default","prompt_cache_retention":"24h","prompt_cache_options":{"mode":"explicit"},"thinking":{"type":"enabled"}}`)
+	request := []byte(`{"store":false,"metadata":{"session":"synthetic"},"service_tier":"default","prompt_cache_retention":"24h","prompt_cache_options":{"mode":"explicit"},"thinking":{"type":"enabled"},"enable_thinking":true}`)
 	for _, tt := range []struct {
 		name, reply string
 		status      int
@@ -185,6 +185,13 @@ func TestRefusedOptionalNamesOnlyUnsupportedFields(t *testing.T) {
 		{"chinese-unknown-field", `{"error":{"message":"未知请求字段：prompt_cache_retention","type":"invalid_request_error"}}`, 400, []string{"prompt_cache_retention"}},
 		{"chinese-unsupported-quoted", `{"error":{"message":"不支持的参数: 'prompt_cache_retention'"}}`, 400, []string{"prompt_cache_retention"}},
 		{"chinese-other-field", `{"error":{"message":"未知请求字段：foo_bar"}}`, 400, nil},
+		// and modelsell's, the field named after 参数 and the refusal after it
+		{"chinese-field-after", `{"error":{"message":"modelsell: invalid_request, 参数 enable_thinking 不被当前模型支持，请去掉该参数后重试。 (request id: 202612130544540296338708268d9d6dItFf8ID)","type":"invalid_request_error"}}`, 400, []string{"enable_thinking"}},
+		{"chinese-field-after-plain", `参数 enable_thinking 不被当前模型支持，请去掉该参数后重试。`, 400, []string{"enable_thinking"}},
+		{"chinese-field-after-quoted", `{"error":{"message":"参数「enable_thinking」不被当前模型支持"}}`, 400, []string{"enable_thinking"}},
+		{"chinese-field-after-unsupported", `{"error":{"message":"参数 enable_thinking 不支持"}}`, 400, []string{"enable_thinking"}},
+		{"chinese-field-after-other-field", `{"error":{"message":"参数 foo_bar 不被当前模型支持"}}`, 400, nil},
+		{"chinese-field-after-echo", `{"detail":[{"type":"dict_type","loc":["body","metadata"],"msg":"Input should be a valid dictionary","input":"参数 enable_thinking 不被当前模型支持"}]}`, 422, nil},
 		{"bare-name-not-leading", `{"error":{"message":"The input said metadata is not supported here"}}`, 400, nil},
 		{"bare-name-other-field", `{"error":{"message":"reasoning is not supported on this model"}}`, 400, nil},
 		{"plain-error", `Unknown name "store": Cannot find field.`, 400, []string{"store"}},
@@ -318,5 +325,41 @@ func TestServiceTierRefusedForTheValueRetried(t *testing.T) {
 	}
 	if srv.fits("fake", tierField, provider.Responses) {
 		t.Errorf("the tier not remembered unfit for the provider")
+	}
+}
+
+// modelsell turns a thinking switch away on a model that takes none:
+// "参数 enable_thinking 不被当前模型支持，请去掉该参数后重试". The field
+// is named after 参数 and the refusal after it, which refusedOptional did
+// not read, so the retry without enable_thinking never happened and the
+// 400 reached ZCode. Asked again without it, and not sent it again.
+func TestEnableThinkingRefusedInChineseRetried(t *testing.T) {
+	f := &fake{t: t, reply: optionalFieldReply(provider.Chat)}
+	f.refuse = func(b []byte) (int, string) {
+		var v map[string]json.RawMessage
+		json.Unmarshal(b, &v)
+		if _, present := v["enable_thinking"]; present {
+			return 400, `{"error":{"message":"modelsell: invalid_request, 参数 enable_thinking 不被当前模型支持，请去掉该参数后重试。 (request id: 202612130544540296338708268d9d6dItFf8ID)","type":"invalid_request_error"}}`
+		}
+		return 0, ""
+	}
+	setup(t, provider.Chat, f)
+	srv := New()
+	path, body := optionalFieldAsk(provider.Chat)
+	request := string(withFields([]byte(body), map[string]any{"enable_thinking": true, "metadata": map[string]string{"session": "synthetic"}}))
+	for turn, want := range []int{2, 1} {
+		calls := f.calls
+		code, reply := postTo(t, srv, path, request)
+		if code != 200 || f.calls-calls != want {
+			t.Fatalf("turn %d: %d after %d calls, want %d: %s", turn+1, code, f.calls-calls, want, reply)
+		}
+		var sent map[string]json.RawMessage
+		json.Unmarshal(f.got, &sent)
+		if sent["enable_thinking"] != nil || sent["metadata"] == nil {
+			t.Errorf("turn %d: the switch kept or unrelated metadata lost: %s", turn+1, f.got)
+		}
+	}
+	if srv.fits("fake", "enable_thinking", provider.Chat) {
+		t.Errorf("enable_thinking not remembered unfit for the provider")
 	}
 }

@@ -34,6 +34,9 @@ func TestRelayErrorFrameSaysItPasses(t *testing.T) {
 	}{
 		{"a relay busy for a moment", sse(chunk, frame(relay, "upstream_error")), sse(chunk, frame(said, "upstream_error")), false},
 		{"an allowance spent", sse(chunk, frame(spent, "insufficient_quota")), sse(chunk, frame(spent, "insufficient_quota")), false},
+		{"a safety refusal", sse(chunk, frame(highRiskRefusal, "")), sse(chunk, frame(highRiskRefusal, "")), false},
+		{"a relay safety refusal", sse(chunk, frame(highRiskRefusalZH, "")), sse(chunk, frame(highRiskRefusalZH, "")), false},
+		{"a coded safety refusal", sse(chunk, frame("Request was rejected (code: content_filter)", "")), sse(chunk, frame("Request was rejected (code: content_filter)", "")), false},
 		{"no error frame", sse(chunk, words, "data: [DONE]"), sse(chunk, words, "data: [DONE]"), false},
 		{"an error frame the stream ends inside", sse(chunk) + frame(relay, "upstream_error") + "\n", sse(chunk) + frame(said, "upstream_error") + "\n", false},
 		{"errors the client is left to", sse(chunk, frame(relay, "upstream_error")), sse(chunk, frame(relay, "upstream_error")), true},

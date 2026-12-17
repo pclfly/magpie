@@ -1395,14 +1395,8 @@ made, so the default stays cards. The table (`quotaTable` in
 `quotatable.js`, which app.js imports once it is picked) has a row per
 account in the cards' order, so what the cards hide or merge is hidden or
 merged here too, with the subscription, the account, the four windows most
-accounts have (each as its own count in amounts where the vendor gives one,
-`countOf`: `quotaCount`'s "6,769 / 13,800 credits", used or left as the page
-shows it, and its used or left share where it doesn't, with a bar and when
-it resets, from the same `quotaFill`, `quotaCount` and `quotaText` as the
-cards, so Used/Left turns both; a window's name over its figure, so the
-figures of a column line up from row to row) and the rest of an account's
-windows in a last column; a failed read and a balance say so across the
-windows. The table is laid out fixed (`table-layout: fixed` in app.css), so a
+accounts have (each as its own count in amounts where the vendor gives one, a window's own count in `quotafigures.js` (`countOf` and `quotaCount`, e.g. "6,769 / 13,800 credits"), used or left as the page shows it, and its used or left share where it doesn't, with a bar and reset time from the same official quota helpers; so Used/Left turns both. A window's name is over its figure so the figures in a column line up) and the rest of an account's windows in a last column; a failed read and a balance say so across the
+windows. The table is laid out fixed (`table-layout: fixed` in `custom/quotatable.css`), so a
 column a name makes long does not widen to it and push the rest out of line. A head sorts by it (most used first
 for a window, A first for a name), again the other way, a third time back
 to the cards' order; accounts with nothing in that column stay last.

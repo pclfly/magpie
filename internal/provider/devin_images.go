@@ -30,6 +30,8 @@ import (
 // devinUsageVersion is the CLI version Devin's API is asked as.
 const devinUsageVersion = "3000.11.3"
 
+var devinImagesClient = &http.Client{Timeout: 15 * time.Second}
+
 const devinModelConfigsRPC = "/exa.api_server_pb.ApiServerService/GetCliModelConfigs"
 
 // devinImagesAt is whether each of Devin's model ids takes images, for the
@@ -53,7 +55,7 @@ var devinImagesAt = func(ctx context.Context, home string) map[string]bool {
 	}
 	req.Header.Set("Content-Type", "application/proto")
 	req.Header.Set("Connect-Protocol-Version", "1")
-	res, err := appClient(15*time.Second, nil).Do(req)
+	res, err := devinImagesClient.Do(req)
 	if err != nil {
 		return nil
 	}

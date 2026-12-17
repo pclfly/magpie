@@ -7522,7 +7522,7 @@ async function pluginSignIn(id, e) {
   closeModal();
   adding = true; editing = null; draft = null; presetQuery = "";
   renderProviders();
-  startSignIn(id, 0, 0, { hold: 1 });
+  startSignIn(id);
   if (!go) return;
   $("#addSheet .signing")?.scrollIntoView({ block: "center" });
   arrived($("#view-providers"));
@@ -7601,7 +7601,7 @@ function subTile(x) {
     markAdded(b, x.single ? 1 : n);
     b.title += "\n" + (x.single ? t("Signed in") : t(n === 1 ? "1 account" : "{n} accounts", { n })) + " · " + t(x.single ? "signed in · click to switch account" : "click to add another account");
   }
-  b.onclick = () => startSignIn(x.agent, false, undefined, { where: 1, hold: 1 });
+  b.onclick = () => startSignIn(x.agent, false, undefined, { where: 1 });
   return b;
 }
 
@@ -13035,6 +13035,8 @@ const AGY_NO_USAGE = "Reading it runs agy's /usage for the account, about a doze
 const hasLogins = (agent) => providers?.providers?.some((p) => p.account?.agent === agent && p.account.logins?.length);
 
 async function startSignIn(agent, risky, site, o = {}) {
+  await import("./custom/signin.js");
+  o = localSignIn.options(o);
   if (signingOpen()) api("signin/" + signing.id + "/cancel", {}).catch(() => {});
   if (signing?.behind) api("signin/" + signing.behind + "/cancel", {}).catch(() => {});
   if (subOf(agent)?.risk && !risky && !o.user && !hasLogins(agent)) {
@@ -13046,7 +13048,7 @@ async function startSignIn(agent, risky, site, o = {}) {
   // Settings keeps sign-in pages to their link, or for a page on another
   // computer
   if (o.where && !site && awayOf(subOf(agent)) && !remotePage && !(prefs || state?.settings)?.signInLinkOnly) {
-    return signAsk({ agent, state: "where", forUser: o.user, picked: o.proxy, hold: o.hold });
+    return signAsk({ agent, state: "where", forUser: o.user, picked: o.proxy });
   }
   if (agent === "codex" && !site && remotePage) site = "device";
   // one on more than one site says which first
@@ -13055,9 +13057,7 @@ async function startSignIn(agent, risky, site, o = {}) {
   }
   if (subOf(agent)?.plugin) return startPluginSignIn(subOf(agent), pluginMethod(subOf(agent), site), {}, o);
   // linkAsked: this one kept to its link by the reader, not by Settings
-  // adding an account holds the page until the proxy is picked: the sheet
-  // shows the link and the proxy, and Open in browser opens it then
-  const keep = { site, forUser: o.user, picked: o.proxy, linkAsked: !!o.linkOnly, hold: o.hold ?? signing?.hold };
+  const keep = { site, forUser: o.user, picked: o.proxy, linkAsked: !!o.linkOnly, ...localSignIn.keep(o) };
   signing = { agent, ...keep, proxy: o.proxy ?? signInProxyOf(agent, o.user), state: "starting" };
   renderProviders();
   try {
@@ -13130,7 +13130,7 @@ async function followSignIn(id) {
 
 // signingKept: a sign-in's site, way, account and proxy across updates
 function signingKept() {
-  return { site: signing.site, method: signing.method, inputs: signing.inputs, forUser: signing.forUser, picked: signing.picked, askProxy: signing.askProxy, customProxy: signing.customProxy, openError: signing.openError, linkOnly: signing.linkOnly, linkAsked: signing.linkAsked, hold: signing.hold };
+  return { site: signing.site, method: signing.method, inputs: signing.inputs, forUser: signing.forUser, picked: signing.picked, askProxy: signing.askProxy, customProxy: signing.customProxy, openError: signing.openError, linkOnly: signing.linkOnly, linkAsked: signing.linkAsked, ...localSignIn.keep(signing) };
 }
 
 // signInProxyOf: the proxy an account's sign-in goes through when none is
@@ -13166,6 +13166,8 @@ async function signedIn(st) {
 // startPluginSignIn: as OpenCode's `auth login`: way, questions, then the
 // browser (its code pasted back) or a key.
 async function startPluginSignIn(sub, method, inputs = {}, o = {}) {
+  await import("./custom/signin.js");
+  o = localSignIn.options(o);
   const ms = sub.plugin.methods || [];
   if (!ms.length) {
     signing = { agent: sub.agent, state: "failed", error: t("The plugin has no way to sign in to {name}", { name: sub.name }) };
@@ -13173,15 +13175,12 @@ async function startPluginSignIn(sub, method, inputs = {}, o = {}) {
   }
   if (method == null) {
     if (ms.length > 1) {
-      signing = { agent: sub.agent, state: "method", forUser: o.user, picked: o.proxy, hold: o.hold ?? signing?.hold };
+      signing = { agent: sub.agent, state: "method", forUser: o.user, picked: o.proxy, linkAsked: !!o.linkOnly };
       return renderProviders();
     }
     method = 0;
   }
-  // held as the built-in subscriptions are: the page opens when the reader
-  // has picked the proxy, not before
-  const keep = { method, inputs, forUser: o.user, picked: o.proxy, hold: o.hold ?? signing?.hold };
-  if (keep.hold) keep.linkOnly = true;
+  const keep = { method, inputs, forUser: o.user, picked: o.proxy, linkOnly: !!(o.linkOnly || o.hold), linkAsked: !!o.linkOnly, ...localSignIn.keep(o) };
   signing = { agent: sub.agent, ...keep, proxy: o.proxy ?? signInProxyOf(sub.agent, o.user), state: "starting" };
   renderProviders();
   try {
@@ -13201,6 +13200,7 @@ async function startPluginSignIn(sub, method, inputs = {}, o = {}) {
     const body = { provider: sub.pid, method, inputs };
     if (o.user) body.user = o.user;
     if (o.proxy != null) body.proxy = o.proxy;
+    if (keep.linkOnly) body.linkOnly = true;
     signing = { ...(await api("plugin-signin", body)), ...keep };
     // opened: the plugin's own CLI opened the page already (Grok Build's)
     if (web && signing.url && !signing.opened && !signing.linkOnly) signInPage(signing.url);
@@ -13225,7 +13225,7 @@ async function pluginAnswer(sub, value) {
       signing = { ...flow, error: r.error, value };
       return renderProviders();
     }
-    startPluginSignIn(sub, flow.method, r.inputs, { user: flow.forUser, proxy: flow.picked });
+    startPluginSignIn(sub, flow.method, r.inputs, localSignIn.resume(flow));
   } catch (e) {
     if (signing === flow) { signing = { ...flow, error: e.message, value }; renderProviders(); }
   }
@@ -13271,7 +13271,7 @@ function renderPluginAsk(sub) {
     sub.plugin.methods.forEach((m, i) => {
       const b = el("button", "text primary", inLang(m.labels, m.label) || t(m.type === "api" ? "API key" : "Browser"));
       b.dataset.method = String(i);
-      b.onclick = () => startPluginSignIn(sub, i, {}, { user: flow.forUser, proxy: flow.picked });
+      b.onclick = () => startPluginSignIn(sub, i, {}, localSignIn.resume(flow));
       ch.append(b);
     });
     return box;
@@ -13294,7 +13294,7 @@ function renderPluginAsk(sub) {
       const acts = tt.appendChild(el("span", "acts"));
       const other = el("button", "link other-ways", t("Other ways to sign in…"));
       other.onclick = () => {
-        signing = { agent: sub.agent, state: "method", forUser: flow.forUser, picked: flow.picked, hold: flow.hold };
+        signing = { agent: sub.agent, state: "method", forUser: flow.forUser, picked: flow.picked, linkAsked: flow.linkAsked };
         renderProviders();
       };
       acts.append(other);
@@ -13476,7 +13476,7 @@ function awayWay(sub, cls = "link") {
   if (!awayOf(sub)) return null;
   const flow = signing;
   const b = el("button", cls + " another-computer", t("Sign in on another computer…"));
-  b.onclick = () => startSignIn(sub.agent, true, flow.site, { user: flow.forUser, proxy: flow.picked, linkOnly: 1, hold: flow.hold });
+  b.onclick = () => startSignIn(sub.agent, true, flow.site, { user: flow.forUser, proxy: flow.picked, linkOnly: 1 });
   return b;
 }
 function renderSigning(sub) {
@@ -13520,20 +13520,15 @@ function renderSigning(sub) {
   }
   tt.append(el("span", "n", t("Finish signing in to {name} in your browser", { name: sub.name })),
     el("span", "s", signing.state === "starting" ? t("Starting the sign-in…")
-      : signing.linkOnly && !signing.opened && signing.linkAsked ? t("Copy the link below into a browser on the other computer.")
-      : signing.hold && !signing.opened ? t("Pick the proxy below first, then open the sign-in page when you are ready.")
-      : signing.linkOnly && !signing.opened ? t("magpie didn't open the sign-in page, as set in Settings. Copy the link below into the browser you sign in with.")
-      : signing.openError === openBlocked ? t("Your browser blocked the sign-in page from opening. Open it with Open again below, or copy the link into a browser.")
-      : signing.openError ? t("magpie couldn't open your browser: {error}. Open the sign-in link below in a browser yourself.", { error: signing.openError })
-      : sub.plugin && signing.instructions ? signing.instructions
+      : localSignIn.notice(signing) || (sub.plugin && signing.instructions ? signing.instructions
       : signing.pasteCode ? t("magpie opened the sign-in page. Paste the code it shows below.")
       // a plugin's device code is in its own instructions
       : sub.plugin || !signing.code ? t("magpie opened the sign-in page. The account shows up here as soon as you're done.")
       : sub.agent === "codex" ? t("magpie opened ChatGPT's device page. Enter this code there; the account shows up here as soon as you're done.")
       : sub.agent === "factory" ? t("magpie opened Factory's sign-in page. Check it shows this code and confirm it; the account shows up here as soon as you're done.")
-      : t("magpie opened GitHub's device page. Enter this code there; the account shows up here as soon as you're done.")));
+      : t("magpie opened GitHub's device page. Enter this code there; the account shows up here as soon as you're done."))));
   // "as set in Settings" leads there: Privacy's Sign-in pages
-  if (signing.state !== "starting" && signing.linkOnly && !signing.hold && !signing.opened && !signing.linkAsked) {
+  if (localSignIn.settingsLink(signing)) {
     const go = el("button", "text", t("Settings") + " ›");
     go.type = "button";
     go.onclick = (e) => openSettingsAt(e, "privacy", "#signInOpenRow");
@@ -13553,27 +13548,14 @@ function renderSigning(sub) {
   }
   box.append(tt);
   if (signing.url) {
-    // the link, to copy into another browser or profile
-    const link = el("span", "signlink");
-    const u = el("code", "", signing.url);
-    u.title = t("Open it in another browser or profile: copy it there");
-    const cp = copyBtn(signing.url, t("Sign-in link"));
-    cp.title = t("Copy link");
-    const acts = el("span", "acts");
-    const open = el("button", "link", signing.linkOnly && !signing.opened ? t("Open in browser") : t("Open again"));
-    // one that fails says why, where "magpie opened the sign-in page" was (#2043)
-    // a poll may have put a fresh copy of the same sign-in in its place
     const flow = signing;
-    const same = () => signing && signing.id === flow.id && signing.agent === flow.agent;
-    open.onclick = () => api("open", { url: flow.url }).then(() => {
-      if (same() && signing.openError) { signing = { ...signing, openError: "" }; renderProviders(); }
-    }, (e) => {
-      if (same()) { signing = { ...signing, openError: e.message }; renderProviders(); }
-    });
-    // Copy link, then Open to its right: a sign-in kept to its link is
-    // copied into a private window or another profile, or opened here
-    link.append(u, cp, open);
-    tt.append(link);
+    tt.append(localSignIn.link(flow, (change) => {
+      if (signing?.id === flow.id && signing?.agent === flow.agent) {
+        signing = { ...signing, ...change };
+        renderProviders();
+      }
+    }));
+    const acts = el("span", "acts");
     const ghe = copilotHostSwitch(sub);
     if (ghe) acts.append(ghe);
     signProxy(sub, tt, acts);
@@ -13658,9 +13640,9 @@ function renderSigning(sub) {
   if (others) {
     const other = el("button", "link other-ways", t("Other ways to sign in…"));
     other.onclick = () => {
-      const hold = signing.hold;
+      const flow = signing;
       stopSignIn();
-      signing = { agent: sub.agent, state: "method", hold };
+      signing = { agent: sub.agent, state: "method", forUser: flow.forUser, picked: flow.picked, linkAsked: flow.linkAsked };
       renderProviders();
     };
     acts().append(other);
@@ -14069,7 +14051,7 @@ function renderAccounts(a, p) {
   if (pv.codexProjects) import("./codexprojects.js").then(() => list.append(codexProjectsNote(codexNote, accountAction)), () => {});
   if (signing?.agent === a.agent) list.append(renderSigning(sub));
   else {
-    list.append(addRow(t(sub.single && sub.plugin ? "Sign in again" : sub.single ? "Sign in to another {name} account" : sub.plugin?.keys ? "Add another key" : "Add another {name} account", { name: sub.name }), () => startSignIn(a.agent, 0, 0, { where: 1, hold: 1 })));
+    list.append(addRow(t(sub.single && sub.plugin ? "Sign in again" : sub.single ? "Sign in to another {name} account" : sub.plugin?.keys ? "Add another key" : "Add another {name} account", { name: sub.name }), () => startSignIn(a.agent, 0, 0, { where: 1 })));
     if (sub.importable) {
       const imp = addRow(importSay(a.agent).row || t("Import accounts from a file…"), () => startImport(a.agent));
       imp.title = importSay(a.agent).from;

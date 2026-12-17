@@ -2370,11 +2370,7 @@ func promptRefused(status int, body []byte) bool {
 // 'reasoning' found using 'type' does not match any of the expected tags:
 // 'message', 'tool_result'" (yyhhyyyyyy on X): the same kind as xAI's
 // unknown item type, which DeepSeek's own API, another member, takes.
-// A relay that masks the path before passing Google's words on
-// (modelsell's "***.tools[0].function_declarations[64].***.properties
-// [param_types].items: missing field") hides "parameters" the same way, so
-// the masked segment counts where a schema under properties is pointed at.
-var shapeWords = lazyre.New(`(?i)failed to deserialize|unknown (item |content |input )?(type|variant|field|parameter)|does not match any of the expected tags|unknown_parameter|unrecognized (request argument|field|parameter)|extra (inputs|fields) are not permitted|additional properties are not allowed|schema exceeds the maximum (nesting )?depth|schema[^"]{0,60}\bnesting depth\b|function_declarations\[\d+\]\.(parameters\b|(\*\*\*)+\.properties\[)|schema specified other fields alongside any_?of|InferHub\.001001005\.400`)
+var shapeWords = lazyre.New(`(?i)failed to deserialize|unknown (item |content |input )?(type|variant|field|parameter)|does not match any of the expected tags|unknown_parameter|unrecognized (request argument|field|parameter)|extra (inputs|fields) are not permitted|additional properties are not allowed|schema exceeds the maximum (nesting )?depth|schema[^"]{0,60}\bnesting depth\b|function_declarations\[\d+\]\.parameters\b|schema specified other fields alongside any_?of|InferHub\.001001005\.400`)
 
 // unsaidWords are Command Code's Provider API turning a request away with
 // nothing but a trace id: {"message":"invalid request error trace_id:
@@ -2421,7 +2417,7 @@ var unsaidWords = lazyre.New(`(?i)(^|"|\\"|: )invalid request error trace_id: [0
 func shapeRefused(status int, body []byte) bool {
 	// the words are matched decoded, too (#1669)
 	body = wordsOf(body)
-	return (status == 400 || status == 422) && (shapeWords.Match(body) || unsaidWords.Match(body) || customToolRefusal.Match(body) || zhipuImageRefusal.Match(body) || wrongEndpoint(status, body) || upstreamFailedWords.Match(body) || reasoningBackRefused(body) || signatureRefused.Match(body)) &&
+	return (status == 400 || status == 422) && (schemaShapeRefused(body) || unsaidWords.Match(body) || customToolRefusal.Match(body) || zhipuImageRefusal.Match(body) || wrongEndpoint(status, body) || upstreamFailedWords.Match(body) || reasoningBackRefused(body) || signatureRefused.Match(body)) &&
 		!quotaWords.Match(body) && !creditWords.Match(body) && !unservedWords.Match(body) && !refusedWords.Match(body)
 }
 
@@ -2686,7 +2682,7 @@ func retryable(status int, body []byte) bool {
 		// WorkBuddy's 400. Another member may take the same prompt
 		return true
 	case status == 400, status == 422:
-		return quotaWords.Match(body) || unservedWords.Match(body) || refusedWords.Match(body) || shapeWords.Match(body) || unsaidWords.Match(body) || regionWords.Match(body) || zhipuImageRefusal.Match(body) || wrongEndpoint(status, body) ||
+		return quotaWords.Match(body) || unservedWords.Match(body) || refusedWords.Match(body) || schemaShapeRefused(body) || unsaidWords.Match(body) || regionWords.Match(body) || zhipuImageRefusal.Match(body) || wrongEndpoint(status, body) ||
 			// a relay's own word that the provider behind it turned the
 			// request away (#4632): another member may answer
 			upstreamFailedWords.Match(body) ||
@@ -5523,6 +5519,9 @@ func policyRefusal(raw []byte) (string, bool) {
 		return note("high risk")
 	case errorCodeText(code) == senseTimeRefusedCode && senseTimeRefusedWords.MatchString(msg):
 		return note(senseTimeRefusedCode)
+	}
+	if reason, ok := relayPolicyReason(msg); ok {
+		return note(reason)
 	}
 	if m := magpieRefusedLine.FindStringSubmatch(msg); m != nil {
 		// another magpie's refusal (a remote magpie a provider points

@@ -124,11 +124,19 @@ func TestDetectFindsAStreamOnlyBackend(t *testing.T) {
 
 func TestStreamRequired(t *testing.T) {
 	for msg, want := range map[string]bool{
-		"Stream must be set to true":                          true,
-		`{"error":{"message":"stream must be true"}}`:         true,
-		"400 · Stream must be set to true":                    true,
-		"This endpoint only supports streaming":               true,
-		"streaming is required":                               true,
+		"Stream must be set to true":                  true,
+		`{"error":{"message":"stream must be true"}}`: true,
+		"400 · Stream must be set to true":            true,
+		"This endpoint only supports streaming":       true,
+		"streaming is required":                       true,
+		// jarvisai's, the code stream_required and both languages
+		"贾维斯只接受流式输出，请在客户端把 stream 设为 true 后再试。 Jarvis answers in streaming mode only; set stream to true.": true,
+		"仅支持流式输出":                                             true,
+		"该模型只接受流式请求":                                          true,
+		"streaming mode only":                                 true,
+		"set stream to true":                                  true,
+		"只接受非流式请求":                                            false,
+		"该模型不支持流式输出":                                          false,
 		"max_tokens must be at most 8":                        false,
 		"stream_options is only allowed when stream is true.": false,
 		"model not found":                                     false,

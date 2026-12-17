@@ -309,7 +309,7 @@ func toldSearches(raw json.RawMessage) (json.RawMessage, bool) {
 // Every field the upstream sent stays; a usage that already says it in
 // OpenAI's names, or tells no cache, comes back as it was, and so does one
 // that isn't an object.
-func openAIUsage(raw json.RawMessage) (json.RawMessage, bool) {
+func openAIUsageDetails(raw json.RawMessage) (json.RawMessage, bool) {
 	var cu cUsage
 	if decodeJSON(raw, &cu) != nil {
 		return raw, false
@@ -319,24 +319,11 @@ func openAIUsage(raw json.RawMessage) (json.RawMessage, bool) {
 		return raw, false
 	}
 	in := u.prompt()
-	detailsTold := cu.PromptTokensDetails != nil && cu.PromptTokensDetails.CachedTokens == u.CacheRead &&
-		cu.PromptTokensDetails.CacheWriteTokens == u.CacheWrite && cu.PromptTokens == in
-	var m map[string]json.RawMessage
-	if decodeJSON(raw, &m) != nil || m == nil {
+	if d := cu.PromptTokensDetails; d != nil && d.CachedTokens == u.CacheRead && d.CacheWriteTokens == u.CacheWrite && cu.PromptTokens == in {
 		return raw, false
 	}
-	// Kimi Code reads a top-level cached_tokens before the nested one, a 0
-	// there meaning no hit at all: WorkBuddy's reply said 0 there beside the
-	// 300 it read, and its dock showed none. A top-level count that says
-	// something else than what was read is told what was read too.
-	topTold := true
-	if top, had := m["cached_tokens"]; had {
-		var n float64
-		if json.Unmarshal(top, &n) != nil || int(n) != u.CacheRead {
-			topTold = false
-		}
-	}
-	if detailsTold && topTold {
+	var m map[string]json.RawMessage
+	if decodeJSON(raw, &m) != nil || m == nil {
 		return raw, false
 	}
 	var details map[string]json.RawMessage
@@ -348,9 +335,6 @@ func openAIUsage(raw json.RawMessage) (json.RawMessage, bool) {
 		details["cache_write_tokens"], _ = marshalPlain(u.CacheWrite)
 	}
 	m["prompt_tokens_details"], _ = marshalPlain(details)
-	if !topTold {
-		m["cached_tokens"], _ = marshalPlain(u.CacheRead)
-	}
 	if cu.PromptTokens != in {
 		m["prompt_tokens"], _ = marshalPlain(in)
 		if _, had := m["total_tokens"]; had {

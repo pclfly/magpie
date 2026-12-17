@@ -176,6 +176,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal((await via.textContent()).trim(), w.via.replace("{p}", TYPED));
         assert.equal(await testBtn.count(), 1, "the waiting sheet tests its proxy too");
         assert.equal(await wide(), false, "nothing wider than the window");
+        assert.deepEqual(seen.opened, [], "a new account leaves the link unopened");
+        const held = await page.evaluate(() => t("Pick the proxy below first, then open the sign-in page when you are ready."));
+        assert((await box.textContent()).includes(held));
+        await press(page, box.locator(".signlink button.link"));
+        const again = await page.evaluate(() => t("Open again"));
+        await page.waitForFunction((s) => document.querySelector(".editor .signing .signlink button.link")?.textContent === s, again);
+        assert.equal(seen.opened.length, 1);
+        assert(!(await box.textContent()).includes(held), "manual opening ends the proxy-first instruction");
 
         // the token exchange through it fails: the card says which proxy
         // hung up on which host, and what to do, in the GUI's language

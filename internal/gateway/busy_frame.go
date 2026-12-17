@@ -162,6 +162,9 @@ func saidFrame(ev []byte) []byte {
 // do), and the message as saysBusy and saysPassing tell a failure a moment
 // may clear. The message itself when the failure isn't one.
 func retrySaid(payload []byte, msg string) string {
+	if _, refused := policyRefusal(payload); refused {
+		return msg
+	}
 	status := namedEventStatus(string(payload))
 	if status == 0 {
 		status = streamStatus(msg)

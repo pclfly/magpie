@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -27,10 +28,11 @@ var (
 // nodes the user picked, and the process that carries them. Its methods
 // are safe to call from the API and from the page at once.
 type Manager struct {
-	mu     sync.Mutex
-	kernel *Kernel
-	state  State
-	log    *log.Logger
+	mu       sync.Mutex
+	kernel   *Kernel
+	state    State
+	bindings BindingStore
+	log      *log.Logger
 	// tests are the last connectivity test of each node, by keyOf, and run
 	// the one going on now; fails is how many times in a row a node has
 	// failed to answer since its last answer (WatchHealth)
@@ -64,8 +66,11 @@ type TestRun struct {
 }
 
 // New is a Manager that starts from the state saved on disk.
-func New() *Manager {
+func New(options ...Option) *Manager {
 	m := &Manager{log: log.Default(), tests: map[string]Test{}, fails: map[string]int{}}
+	for _, option := range options {
+		option(m)
+	}
 	if s, ok, err := LoadState(); err == nil && ok {
 		m.state = s
 	} else if err != nil {
@@ -91,6 +96,11 @@ func (m *Manager) State() State {
 func (s State) copy() State {
 	out := s
 	out.Subscriptions = append([]Source(nil), s.Subscriptions...)
+	for i := range out.Subscriptions {
+		out.Subscriptions[i].Header = maps.Clone(s.Subscriptions[i].Header)
+		out.Subscriptions[i].Exclude = append([]string(nil), s.Subscriptions[i].Exclude...)
+	}
+	out.Binds = append([]Bind(nil), s.Binds...)
 	out.Picks = append([]Pick(nil), s.Picks...)
 	out.Off = append([]Pick(nil), s.Off...)
 	out.Standins = append([]Standin(nil), s.Standins...)
@@ -901,6 +911,93 @@ func (m *Manager) Stale() bool {
 		}
 	}
 	return false
+}
+
+// refreshEvery is how long WatchRefresh waits for the next online
+// subscription to come due before looking again.
+var refreshEvery = 24 * time.Hour
+
+// WatchRefresh keeps online subscriptions fresh while magpie runs: it
+// waits until one is due (fetchedEvery since its last read, at most
+// refreshEvery), checks Stale and fetches them again. A subscription
+// turned off or imported from a local file is never due and is never
+// fetched. It returns when ctx is done.
+func (m *Manager) WatchRefresh(ctx context.Context) {
+	var retry time.Time
+	for {
+		wait := m.nextRefresh()
+		if wait <= 0 {
+			if left := time.Until(retry); left > 0 {
+				wait = left
+			}
+		}
+		if !waitCtx(ctx, wait) {
+			return
+		}
+		if !m.Stale() {
+			retry = time.Time{}
+			continue
+		}
+		rctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		_, err := m.Refresh(rctx, "")
+		cancel()
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			m.log.Printf("kernel: a subscription wasn't read: %v", err)
+		}
+		if m.Stale() {
+			// a vendor that refused or hung leaves the list due: try it
+			// again after a day instead of in a tight loop
+			retry = time.Now().Add(refreshEvery)
+		} else {
+			retry = time.Time{}
+		}
+	}
+}
+
+// nextRefresh is how long WatchRefresh waits before looking again: until
+// the next turned-on online subscription is due, or refreshEvery when none
+// is. A local file and a turned-off subscription are skipped.
+func (m *Manager) nextRefresh() time.Duration {
+	wait := refreshEvery
+	for _, src := range m.State().Subscriptions {
+		if !src.Enabled || src.URL == "" {
+			continue
+		}
+		if src.FetchedAt.IsZero() {
+			return 0
+		}
+		d := time.Until(src.FetchedAt.Add(fetchedEvery))
+		if d <= 0 {
+			return 0
+		}
+		if d < wait {
+			wait = d
+		}
+	}
+	return wait
+}
+
+// waitCtx waits d, or until ctx is done: false when ctx ended first.
+func waitCtx(ctx context.Context, d time.Duration) bool {
+	if d <= 0 {
+		select {
+		case <-ctx.Done():
+			return false
+		default:
+			return true
+		}
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
 }
 
 // forget drops what was measured through one subscription's nodes: its

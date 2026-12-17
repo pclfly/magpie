@@ -208,9 +208,8 @@ func TestGeminiToolTypesArraysGetItems(t *testing.T) {
 // Google's Schema object takes the list for a nullable array but still
 // requires items on it -- "properties[param_types].items: missing
 // field" refused the whole ZCode request (tools 64/70/72/73) after the
-// plain bare arrays were fixed. A type list holding array gets items
-// beside it whatever else the list holds; a list with no array, and a
-// node with items already, go as they came.
+// plain bare arrays were fixed. The official type-list normalization runs
+// first, then an array with no items receives them. Existing items survive.
 func TestGeminiToolTypesArrayInTypeListGetsItems(t *testing.T) {
 	params := `{"type":"object","properties":{` +
 		`"param_types":{"type":["array","null"]},` +
@@ -220,12 +219,12 @@ func TestGeminiToolTypesArrayInTypeListGetsItems(t *testing.T) {
 		`"kept":{"type":["array","null"],"items":{"type":"string"}},` +
 		`"text":{"type":["string","null"]}}}`
 	want := `{"type":"object","properties":{` +
-		`"param_types":{"items":{},"type":["array","null"]},` +
-		`"headers":{"items":{},"type":["null","array"]},` +
-		`"single":{"items":{},"type":["array"]},` +
+		`"param_types":{"items":{},"type":"array","nullable":true},` +
+		`"headers":{"items":{},"type":"array","nullable":true},` +
+		`"single":{"items":{},"type":"array"},` +
 		`"plain":{"items":{},"type":"array"},` +
-		`"kept":{"type":["array","null"],"items":{"type":"string"}},` +
-		`"text":{"type":["string","null"]}}}`
+		`"kept":{"type":"array","nullable":true,"items":{"type":"string"}},` +
+		`"text":{"type":"string","nullable":true}}}`
 	for _, id := range []string{"gemini-4-neon", "modelsell/gemini-4-neon"} {
 		body := []byte(`{"model":"` + id + `","tools":[{"type":"function","function":{"name":"t","parameters":` + params + `}}]}`)
 		out := geminiToolTypes(body)

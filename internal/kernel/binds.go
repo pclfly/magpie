@@ -6,31 +6,43 @@ import (
 	"strings"
 )
 
-// AccountProxyWrite writes an account's or key's proxy to the providers'
-// file, "" taking it out (the account follows its provider's). The kernel
-// knows which node an account should go out through; the provider knows how
-// to keep it, so it is set there (internal/provider's init), as magpie's
-// own plugin hooks are.
-var AccountProxyWrite func(b Bind, addr string) error
+// BindingStore connects a manager to the application's proxy persistence.
+// The owner supplies it when creating the manager. The kernel package never
+// reads provider configuration or installs process-wide persistence callbacks.
+type BindingStore interface {
+	WriteAccountProxy(Bind, string) error
+	WriteProviderProxy(id, addr string) error
+	ProviderExists(id string) bool
+	AccountProxies() []AccountProxy
+}
 
-// ErrNoWriter is a bind asked for without the providers' file to write:
-// the kernel is running without magpie's providers (a test of this package
-// alone).
+// Option configures one manager before it starts serving requests.
+type Option func(*Manager)
+
+// WithBindings gives this manager its proxy persistence adapter.
+func WithBindings(store BindingStore) Option {
+	return func(m *Manager) { m.bindings = store }
+}
+
+// ErrNoWriter means the manager has no proxy persistence adapter.
 var ErrNoWriter = errors.New("no providers' file to write a bind to")
 
-// ProviderProxyWrite is a provider's own row set: the proxy its requests go
-// through when the account or key has none of its own — the Proxy line its
-// editor shows. A node's address is written there as the editor's Custom
-// would be; "" puts the provider back on the settings' proxy. nil when
-// magpie's providers aren't there.
-var ProviderProxyWrite func(id, addr string) error
+// WriteAccountProxy persists an account's proxy through this manager's adapter.
+// An empty address restores the provider's proxy choice.
+func (m *Manager) WriteAccountProxy(b Bind, addr string) error {
+	if m.bindings == nil {
+		return ErrNoWriter
+	}
+	return m.bindings.WriteAccountProxy(b, addr)
+}
 
-// ProviderExists says whether a provider of that id is there, on or off,
-// set by the providers' own package (internal/provider's init) like the
-// writes: the kernel never reads providers.json itself. nil where magpie's
-// providers aren't there (a test of this package alone), and then no bind
-// is taken out for want of a provider.
-var ProviderExists func(id string) bool
+// WriteProviderProxy persists a provider's own proxy through the adapter.
+func (m *Manager) WriteProviderProxy(id, addr string) error {
+	if m.bindings == nil {
+		return ErrNoWriter
+	}
+	return m.bindings.WriteProviderProxy(id, addr)
+}
 
 // NodeForAddress is the pick whose port addr is, and whether the running
 // kernel listens there: what a sign-in through a node is kept as, so the
@@ -69,17 +81,12 @@ type AccountProxy struct {
 	Addr string
 }
 
-// AccountProxies is every account's and key's proxy, set by the providers'
-// own package (internal/provider's init): the kernel never reads
-// providers.json itself, and the providers never look at a kernel.
-var AccountProxies func() []AccountProxy
-
 // adoptBinds takes up as binds the accounts whose proxy is one of the plan's
 // nodes and that have no bind yet: a sign-in through a node writes its port
 // to providers.json, and from then on the account follows that node by name
 // (ApplyBinds), not by a port that a subscription re-added would move.
 func (m *Manager) adoptBindsLocked(plan *Plan) {
-	if AccountProxies == nil || plan == nil || len(plan.Bindings) == 0 {
+	if m.bindings == nil || plan == nil || len(plan.Bindings) == 0 {
 		return
 	}
 	have := make(map[bindKey]bool, len(m.state.Binds))
@@ -91,7 +98,7 @@ func (m *Manager) adoptBindsLocked(plan *Plan) {
 		byAddr[strings.ToLower(b.ProxyAddress())] = b
 	}
 	added := false
-	for _, a := range AccountProxies() {
+	for _, a := range m.bindings.AccountProxies() {
 		at, ok := byAddr[strings.ToLower(strings.TrimSpace(a.Addr))]
 		if !ok {
 			continue
@@ -192,10 +199,10 @@ func (m *Manager) ApplyBinds(plan *Plan) (stale []Bind, err error) {
 }
 
 func (m *Manager) applyBindsLocked(plan *Plan) (stale []Bind, err error) {
-	if len(m.state.Binds) == 0 {
-		return nil, nil
-	}
-	if AccountProxyWrite == nil {
+	if m.bindings == nil {
+		if len(m.state.Binds) == 0 {
+			return nil, nil
+		}
 		return nil, ErrNoWriter
 	}
 	m.adoptBindsLocked(plan)
@@ -206,7 +213,7 @@ func (m *Manager) applyBindsLocked(plan *Plan) (stale []Bind, err error) {
 			stale = append(stale, b)
 			continue
 		}
-		if err := AccountProxyWrite(b, binding.ProxyAddress()); err != nil {
+		if err := m.WriteAccountProxy(b, binding.ProxyAddress()); err != nil {
 			// one account that can't be written is said and the rest go
 			// on: a file magpie can't write must not leave every other
 			// account unbound
@@ -223,13 +230,13 @@ func (m *Manager) applyBindsLocked(plan *Plan) (stale []Bind, err error) {
 // on — so every start would ask again and say so. A provider that is
 // switched off is still there, and its binds wait for it.
 func (m *Manager) dropGoneProvidersLocked() {
-	if ProviderExists == nil || len(m.state.Binds) == 0 {
+	if m.bindings == nil || len(m.state.Binds) == 0 {
 		return
 	}
 	kept := make([]Bind, 0, len(m.state.Binds))
 	gone := map[string]bool{}
 	for _, b := range m.state.Binds {
-		if !ProviderExists(b.Provider) {
+		if !m.bindings.ProviderExists(b.Provider) {
 			gone[b.Provider] = true
 			continue
 		}

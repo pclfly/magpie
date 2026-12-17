@@ -22,6 +22,8 @@ These pages describe current responsibilities, runtime paths, state, and contrac
 | Antigravity's fast-tools plugin: batched search, reads, edits and checks (MCP), the workspace snapshot hook, the rules | [Fast tools](fast-tools.md) |
 | One skill, magpie-skills, listing the Library's skills in place of each agent's own | [Skill router](skill-router.md) |
 | The nodes of the Clash subscriptions a user added, as one proxy per node on loopback — so an account or key goes out through the node it is bound to — and each node's delay, measured through the kernel to choose one | [Proxy nodes](proxy-nodes.md) |
+| Local extension architecture | [Custom development](../custom-development.md) |
+| Tray, panel, window, `magpie web` and the page's JSON API | [GUI app shell](gui-shell.md) |
 | Tray, panel, window, `magpie web` and the page's JSON API | [GUI app shell](gui-shell.md) |
 | Encrypted backups and setup synchronization over WebDAV, S3 or GitHub | [Sync and backup](sync-backup.md) |
 

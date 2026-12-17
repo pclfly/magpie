@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/kernel"
+	"github.com/yetone/magpie/internal/nodebinds"
 	"github.com/yetone/magpie/internal/provider"
 )
 
@@ -76,7 +77,7 @@ func TestNodesOffSaysSo(t *testing.T) {
 // again when the test ends.
 func aNodesManager(t *testing.T) *kernel.Manager {
 	t.Helper()
-	m := kernel.New()
+	m := kernel.New(kernel.WithBindings(nodebinds.Store{}))
 	// a test starts from a state of its own, whatever the one before wrote
 	if _, err := m.SetState(kernel.State{}); err != nil {
 		t.Fatal(err)

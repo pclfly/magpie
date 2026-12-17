@@ -24,11 +24,9 @@ func ownState(t *testing.T) {
 func TestABindOfAProviderThatIsGoneIsTakenOut(t *testing.T) {
 	ownState(t)
 	written := aWriter(t)
-	was := ProviderExists
-	ProviderExists = func(id string) bool { return id != "gone" }
-	t.Cleanup(func() { ProviderExists = was })
+	written.exists = func(id string) bool { return id != "gone" }
 
-	m := New()
+	m := New(WithBindings(written))
 	if _, err := m.SetBind(Bind{Provider: "codex", User: "a@example.com", Sub: "one", Node: "JP Tokyo 01"}); err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +41,7 @@ func TestABindOfAProviderThatIsGoneIsTakenOut(t *testing.T) {
 	if len(binds) != 1 || binds[0].Provider != "codex" {
 		t.Fatalf("binds %+v: a bind of a provider that is gone was kept", binds)
 	}
-	if _, ok := (*written)["gone/b@example.com"]; ok {
+	if _, ok := written.written["gone/b@example.com"]; ok {
 		t.Fatal("an address was written for a provider that is gone")
 	}
 	// and it stays out: a manager made afresh reads kernel.json, as one
@@ -58,12 +56,10 @@ func TestABindOfAProviderThatIsGoneIsTakenOut(t *testing.T) {
 // request rather than sending it out through another node.
 func TestABindOfAProviderThatIsThereIsKeptWhenItsNodeIsGone(t *testing.T) {
 	ownState(t)
-	aWriter(t)
-	was := ProviderExists
-	ProviderExists = func(string) bool { return true }
-	t.Cleanup(func() { ProviderExists = was })
+	written := aWriter(t)
+	written.exists = func(string) bool { return true }
 
-	m := New()
+	m := New(WithBindings(written))
 	if _, err := m.SetBind(Bind{Provider: "codex", User: "a@example.com", Sub: "one", Node: "JP Tokyo 01"}); err != nil {
 		t.Fatal(err)
 	}

@@ -9,16 +9,28 @@ import (
 )
 
 // aWriter records what the kernel asks to be written to providers.json.
-func aWriter(t *testing.T) *map[string]string {
+type testBindingStore struct {
+	written map[string]string
+	exists  func(string) bool
+	proxies []AccountProxy
+}
+
+func (s *testBindingStore) WriteAccountProxy(b Bind, addr string) error {
+	s.written[b.Provider+"/"+b.User+b.Key] = addr
+	return nil
+}
+func (s *testBindingStore) WriteProviderProxy(id, addr string) error {
+	s.written[id] = addr
+	return nil
+}
+func (s *testBindingStore) ProviderExists(id string) bool {
+	return s.exists == nil || s.exists(id)
+}
+func (s *testBindingStore) AccountProxies() []AccountProxy { return s.proxies }
+
+func aWriter(t *testing.T) *testBindingStore {
 	t.Helper()
-	written := map[string]string{}
-	was := AccountProxyWrite
-	AccountProxyWrite = func(b Bind, addr string) error {
-		written[b.Provider+"/"+b.User+b.Key] = addr
-		return nil
-	}
-	t.Cleanup(func() { AccountProxyWrite = was })
-	return &written
+	return &testBindingStore{written: map[string]string{}}
 }
 
 // aPlanFor is the plan of one subscription's list, as a start makes it:
@@ -43,14 +55,14 @@ func aPlanFor(t *testing.T, id string, picks []Pick) *Plan {
 // follows its node rather than whatever took the old port.
 func TestABindTakesThePlansAddress(t *testing.T) {
 	written := aWriter(t)
-	m := New()
+	m := New(WithBindings(written))
 	bind := Bind{Provider: "codex", User: "a@example.com", Sub: "one", Node: "JP Tokyo 01"}
 	if _, err := m.SetBind(bind); err != nil {
 		t.Fatal(err)
 	}
 	plan := aPlanFor(t, "one", []Pick{{Sub: "one", Node: "JP Tokyo 01"}})
 	// what a stale file held, and what the plan gives the node
-	(*written)["codex/a@example.com"] = "http://127.0.0.1:20001"
+	written.written["codex/a@example.com"] = "http://127.0.0.1:20001"
 	want := plan.Bindings[0].ProxyAddress()
 	if want == "http://127.0.0.1:20001" {
 		t.Fatal("the fixture's port is the stale one")
@@ -58,7 +70,7 @@ func TestABindTakesThePlansAddress(t *testing.T) {
 	if _, err := m.ApplyBinds(plan); err != nil {
 		t.Fatal(err)
 	}
-	if got := (*written)["codex/a@example.com"]; got != want {
+	if got := written.written["codex/a@example.com"]; got != want {
 		t.Fatalf("address %q, want the plan's %q", got, want)
 	}
 }
@@ -68,7 +80,7 @@ func TestABindTakesThePlansAddress(t *testing.T) {
 // out through whatever node took the port.
 func TestAStaleBindIsReportedAndLeftAlone(t *testing.T) {
 	written := aWriter(t)
-	m := New()
+	m := New(WithBindings(written))
 	bind := Bind{Provider: "codex", User: "a@example.com", Sub: "one", Node: "JP Tokyo 01"}
 	if _, err := m.SetBind(bind); err != nil {
 		t.Fatal(err)
@@ -77,7 +89,7 @@ func TestAStaleBindIsReportedAndLeftAlone(t *testing.T) {
 	if _, err := m.ApplyBinds(plan); err != nil {
 		t.Fatal(err)
 	}
-	before := (*written)["codex/a@example.com"]
+	before := written.written["codex/a@example.com"]
 	// the vendor dropped it: the plan carries the other node only
 	other := aPlanFor(t, "one", []Pick{{Sub: "one", Node: "US LA 02"}})
 	stale, err := m.ApplyBinds(other)
@@ -87,7 +99,7 @@ func TestAStaleBindIsReportedAndLeftAlone(t *testing.T) {
 	if len(stale) != 1 || stale[0].Node != "JP Tokyo 01" {
 		t.Fatalf("stale %+v", stale)
 	}
-	if after := (*written)["codex/a@example.com"]; after != before {
+	if after := written.written["codex/a@example.com"]; after != before {
 		t.Fatalf("a stale bind was rewritten: %q then %q", before, after)
 	}
 }
@@ -95,8 +107,8 @@ func TestAStaleBindIsReportedAndLeftAlone(t *testing.T) {
 // A bind is one per account: binding it again replaces the node it was on,
 // and unbinding leaves it following its provider's proxy again.
 func TestABindIsOnePerAccount(t *testing.T) {
-	aWriter(t)
-	m := New()
+	written := aWriter(t)
+	m := New(WithBindings(written))
 	if _, err := m.SetBind(Bind{Provider: "codex", User: "a@example.com", Sub: "one", Node: "JP Tokyo 01"}); err != nil {
 		t.Fatal(err)
 	}
@@ -117,8 +129,8 @@ func TestABindIsOnePerAccount(t *testing.T) {
 
 // The state keeps the binds, so a restart of magpie doesn't lose them.
 func TestBindsAreKeptAcrossARestart(t *testing.T) {
-	aWriter(t)
-	m := New()
+	written := aWriter(t)
+	m := New(WithBindings(written))
 	if _, err := m.SetBind(Bind{Provider: "codex", Key: "sk-1", Sub: "one", Node: "JP Tokyo 01"}); err != nil {
 		t.Fatal(err)
 	}
@@ -133,9 +145,6 @@ func TestBindsAreKeptAcrossARestart(t *testing.T) {
 // ApplyBinds without a writer is said, not silently done: a test of this
 // package alone has no providers' file.
 func TestApplyBindsWithoutAWriterSaysSo(t *testing.T) {
-	was := AccountProxyWrite
-	AccountProxyWrite = nil
-	t.Cleanup(func() { AccountProxyWrite = was })
 	m := New()
 	if _, err := m.SetBind(Bind{Provider: "codex", User: "a@example.com", Sub: "one", Node: "JP Tokyo 01"}); err != nil {
 		t.Fatal(err)
@@ -167,7 +176,7 @@ func TestStartAppliesTheBinds(t *testing.T) {
 		os.Remove(SubscriptionPath())
 		os.Remove(filepath.Join(filepath.Dir(SubscriptionPath()), "one.yaml"))
 	})
-	m := New()
+	m := New(WithBindings(written))
 	if _, err := m.SetState(State{
 		Subscriptions: []Source{{ID: "one", URL: srv.URL, Enabled: true}},
 		Picks:         []Pick{{Sub: "one", Node: "JP Tokyo 01"}},
@@ -185,7 +194,7 @@ func TestStartAppliesTheBinds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	addr := (*written)["codex/a@example.com"]
+	addr := written.written["codex/a@example.com"]
 	if addr == "" || !strings.HasSuffix(addr, ":"+itoa(plan.Bindings[0].Port)) {
 		t.Fatalf("address %q, plan's %q", addr, plan.Bindings[0].ProxyAddress())
 	}

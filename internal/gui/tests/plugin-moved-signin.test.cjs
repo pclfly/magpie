@@ -116,7 +116,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await again.waitFor();
         await again.click();
         await box.locator(".signlink").waitFor();
-        assert.deepEqual(asked.filter(([k]) => k === "signin").map(([, b]) => b), [{ provider: "zcode", method: 1, inputs: {} }, { provider: "zcode", method: 1, inputs: {} }]);
+        assert.deepEqual(asked.filter(([k]) => k === "signin").map(([, b]) => b), [{ provider: "zcode", method: 1, inputs: {}, linkOnly: true }, { provider: "zcode", method: 1, inputs: {}, linkOnly: true }]);
         await box.locator("button.text:not(.primary)").last().click();
 
         // Factory: warned, its one way, the code to copy
@@ -127,7 +127,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await box.locator("button", { hasText: w.anyway }).click();
         await box.locator(".devcode code", { hasText: "ABCD-EFGH" }).waitFor();
         if (process.env.ARTIFACT_DIR) await box.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `plugin-moved-code-${engine}-${lang}.png`) });
-        assert.deepEqual(asked.filter(([k]) => k === "signin").map(([, b]) => b), [{ provider: "factory", method: 0, inputs: {} }]);
+        assert.deepEqual(asked.filter(([k]) => k === "signin").map(([, b]) => b), [{ provider: "factory", method: 0, inputs: {}, linkOnly: true }]);
         await page.keyboard.press("Escape");
 
         // Cursor's editor: as many accounts as the plugin keeps

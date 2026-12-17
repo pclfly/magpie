@@ -90,7 +90,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const sheet = page.locator("#addSheet");
           await sheet.locator('.tile[data-pick="FakeCo"]').click();
           const box = sheet.locator(".signing");
-          await box.locator("button", { hasText: "Sign in with Grok Build" }).press("Enter");
+          // Exercise the automatic-open path for an existing account. New
+          // accounts deliberately wait for a manual open in this fork.
+          await page.evaluate(async () => {
+            await startPluginSignIn(subOf("fakeco"), 0, {}, { user: "existing" });
+          });
           await box.locator(".s", { hasText: blocked[lang] }).waitFor();
           assert.deepEqual(opens, [URL_], "the page was asked for once");
           assert.equal(await box.locator(".signlink code").textContent(), URL_, "the link is shown");

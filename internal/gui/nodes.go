@@ -442,7 +442,7 @@ func bindNode(m *kernel.Manager, id, user, key, sub, node string) error {
 		if _, err := m.ClearBind(id, user, key); err != nil {
 			return err
 		}
-		if err := kernel.AccountProxyWrite(kernel.Bind{Provider: id, User: user, Key: key}, ""); err != nil && !errors.Is(err, kernel.ErrNoWriter) {
+		if err := m.WriteAccountProxy(kernel.Bind{Provider: id, User: user, Key: key}, ""); err != nil && !errors.Is(err, kernel.ErrNoWriter) {
 			return err
 		}
 		return nil
@@ -464,7 +464,7 @@ func bindNode(m *kernel.Manager, id, user, key, sub, node string) error {
 	}
 	// written now, so the page and the gateway see it without waiting for
 	// the next start
-	if err := kernel.AccountProxyWrite(bind, b.ProxyAddress()); err != nil && !errors.Is(err, kernel.ErrNoWriter) {
+	if err := m.WriteAccountProxy(bind, b.ProxyAddress()); err != nil && !errors.Is(err, kernel.ErrNoWriter) {
 		return err
 	}
 	return nil
@@ -495,10 +495,7 @@ func bindProvider(m *kernel.Manager, id, sub, node string) error {
 		}
 		addr = b.ProxyAddress()
 	}
-	if kernel.ProviderProxyWrite == nil {
-		return kernel.ErrNoWriter
-	}
-	return kernel.ProviderProxyWrite(id, addr)
+	return m.WriteProviderProxy(id, addr)
 }
 
 // withAccountProxy is m with user's proxy set to addr, or taken out when

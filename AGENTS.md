@@ -1,7 +1,6 @@
 # Notes for coding agents
 
-This tree is a local build of `yetone/magpie` with the Proxy nodes work,
-not pushed upstream; the two sections after this one are local.
+This is a local `yetone/magpie` fork. Follow [Custom development](docs/custom-development.md), prefer official plugin hooks, and check them against source.
 
 ## Secrets, commits and forking
 
@@ -27,12 +26,11 @@ same command. The commit body says what was run.
 `start.bat` builds and runs it (gateway `127.0.0.1:3425`, web
 `127.0.0.1:3430`);
 `CGO_ENABLED=0 go build -tags nogui -trimpath -ldflags="-s -w" -o magpie.exe .`
-builds the binary alone; `magpie.exe` and `magpie.exe~` are never
-committed. Stop `magpie.exe` before a sync or rebuild: it holds the binary
-and the index lock. Then `git fetch origin`, `git rebase origin/main`; the
-local Proxy nodes code (`internal/kernel`, `plugins/proxynodes`,
-`internal/gui/nodes.go`, `internal/gui/assets/plugins/proxynodes`) and
-`internal/gui/core_budget_test.go`'s local app.js budget must survive it.
+builds the binary. Never write a development build over the running or
+committed executable. Stop it only before replacing that executable. Sync the
+local Proxy nodes work and extension hooks described in
+[Custom development](docs/custom-development.md), after comparing the actual
+base and worktree. Do not fetch or rebase without an explicit task.
 
 ## Subsystem design and review
 
@@ -55,7 +53,7 @@ sight.
 Read [LESSONS.md](LESSONS.md) before changing code: what recent merged work
 got wrong, and the rule that would have caught it.
 
-## Built-in subscriptions that a plugin serves
+### Built-in subscriptions that a plugin serves
 
 These built-ins are retired: reaching them can break their vendors' terms,
 so they moved into community OpenCode plugins, which keeps magpie from

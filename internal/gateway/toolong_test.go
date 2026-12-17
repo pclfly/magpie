@@ -94,6 +94,10 @@ func TestEveryVendorsOverflow(t *testing.T) {
 		{400, "输入内容超过模型最大token数"},
 		{400, "提示词超出最大长度"},
 		{413, "请求内容过长"},
+		// jarvisai's per-conversation limit, said in both languages: a
+		// group's next member with room answers it, none of the account's
+		// own (#700, the direct model has no next)
+		{400, "jarvisai: 这个会话已经超过 27 万 token 的上限。输入 /compact 让 Codex 浓缩前文后继续，或 /new 换个新会话。想让它自动浓缩：config.toml 开头加 model_auto_compact_token_limit = 250000 再重启 Codex。说明 https://jarvisai.to/guide/#ctx | This conversation exceeds the context window (270k tokens per conversation). Type /compact or /new. https://jarvisai.to/guide/#ctx"},
 	} {
 		if !tooLong(tc.status, tc.msg) {
 			t.Errorf("%q isn't taken for a conversation too long", tc.msg)

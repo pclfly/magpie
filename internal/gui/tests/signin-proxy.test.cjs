@@ -192,6 +192,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal((await via.textContent()).trim(), w.via.replace("{p}", w.global));
         await openVia(page, via);
         const menu = page.locator(".proto-menu");
+        await menu.waitFor();
         assert.deepEqual(await menu.locator(".pm-item .pm-name").allTextContents(), [w.global, w.direct, w.custom]);
         assert.equal(await menu.locator(".pm-item.on .pm-name").textContent(), w.global);
         // Direct picked: kept for the start, which waits for its button

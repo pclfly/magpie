@@ -34,6 +34,14 @@ magpie.plugin("proxynodes", (ctx) => {
       const ready = document.readyState === "loading" ? new Promise((go) => document.addEventListener("DOMContentLoaded", go, { once: true })) : Promise.resolve();
       return ready.then(() => proxyNodesPage(this));
     },
+    async signInProxies() {
+      let s;
+      try { s = await api("nodes"); } catch { return []; }
+      if (featuresOff.has("proxynodes") || !s?.running) return [];
+      return (s.nodes || []).filter((n) => pnListening(n)).map((n) => ({
+        v: n.address, name: pnNodeLabel(n, s.subscriptions), literalName: true, note: t("through the kernel"),
+      }));
+    },
     // an account's proxy may have been set in its provider's editor while
     // this page was away: read the binds and accounts again when it opens
     open() {
@@ -288,7 +296,7 @@ function pnSources(s) {
   for (const src of subs) box.append(pnSourceRow(src));
   if (pnEditing) box.append(pnSourceForm());
   if (subs.length) {
-    box.append(el("div", "hint", t("A turned-on subscription is fetched again when magpie starts, if it was last read more than 24 hours ago; a node carries its port across those reads as long as its name stays the same.")));
+    box.append(el("div", "hint", t("A turned-on subscription is fetched again when magpie starts and once a day while magpie runs, if it was last read more than 24 hours ago; a node carries its port across those reads as long as its name stays the same.")));
   }
 }
 
@@ -536,7 +544,7 @@ function pnNodes(s) {
   // the list is a hundred rows on a real subscription: what is failing, what
   // is carried and what is off are each a click away
   const tabs = segs([
-    ["all", t("All")], ["on", t("Enabled")], ["listening", t("Listening")], ["unlistening", t("Not listening")], ["failed", t("Failed")],
+    ["all", t("All")], ["on", t("Enabled")], ["listening", t("Listening nodes")], ["unlistening", t("Not listening")], ["failed", t("Failed")],
   ], pnNodeFilter === "ok" || pnNodeFilter === "off" ? "all" : pnNodeFilter, (v) => {
     pnNodeFilter = v;
     pnListTop = 0;
@@ -579,18 +587,6 @@ function pnNodes(s) {
   }
 }
 
-// The nodes a sign-in can go through: app.js's sign-in sheet asks this
-// (signInExtras), so an account is signed in from the port it will use, as
-// through any proxy picked there. Only a node the kernel listens on now is
-// offered: a port nothing answers would fail the sign-in itself.
-window.signInExtraProxies = () => {
-  const s = pnState;
-  if (!s?.running) return [];
-  return (s.nodes || [])
-    .filter((n) => n.picked && n.address)
-    .map((n) => ({ v: n.address, name: pnNodeLabel(n, s.subscriptions), literalName: true, note: t("through the kernel") }));
-};
-
 // pnNodeMatch is whether a node is in the tab picked: all, the carried
 // ones (enabled), the ones with a port (listening), the ones without one
 // (not listening) and the ones whose last test failed. A node never tested
@@ -609,7 +605,7 @@ function pnNodeMatch(n, tab, running) {
 
 // pnListening is whether a node has a port the kernel listens on now: a
 // picked node with its address, while the kernel runs, as the sign-in sheet
-// reads it (window.signInExtraProxies)
+// reads it (the signInProxies page hook)
 const pnListening = (n) => !!n.picked && !!n.address;
 
 // pnNodeLabel is a node as the page names it: its subscription's name, then

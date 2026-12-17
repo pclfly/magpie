@@ -300,3 +300,52 @@ func TestHighRiskErrorSplitAfterContent(t *testing.T) {
 		})
 	}
 }
+
+// token123-gpt refuses a group's high-risk request in Chinese, sometimes
+// with its policy code in the message text ("… (code:
+// content_policy_violation) (request id: …)") and sometimes without it
+// ("该分组已拦截高风险请求，请调整输入后重试"). Both read as the refusal
+// they are, so a group's next member answers and the account doesn't rest.
+func TestRelayPolicyCodeRefusal(t *testing.T) {
+	for _, said := range []string{
+		"该分组已拦截高风险请求，请调整输入后重试 (code: content_policy_violation) (request id: 202612130544188880053998268d9d6b2LAV4ix)",
+		"该分组已拦截高风险请求，请调整输入后重试",
+		"该分组已拦截高风险请求，请调整输入后重试。",
+	} {
+		body, _ := json.Marshal(map[string]any{"error": map[string]any{"message": said, "type": "upstream_error"}})
+		if note, ok := policyRefusal(body); !ok || !strings.Contains(note, said) {
+			t.Fatalf("not classified as a refusal: %s: %q", said, note)
+		}
+	}
+	for _, msg := range []string{
+		"the request failed (code: invalid_request)",
+		"该模型不支持当前令牌计划",
+	} {
+		b, _ := json.Marshal(map[string]any{"error": map[string]any{"message": msg}})
+		if note, ok := policyRefusal(b); ok {
+			t.Errorf("other error classified as a refusal: %q: %q", msg, note)
+		}
+	}
+	for _, said := range []string{
+		"该分组已拦截高风险请求，请调整输入后重试 (code: content_policy_violation) (request id: 202612130544188880053998268d9d6b2LAV4ix)",
+		"该分组已拦截高风险请求，请调整输入后重试",
+	} {
+		body, _ := json.Marshal(map[string]any{"error": map[string]any{"message": said, "type": "upstream_error"}})
+		fresh(t)
+		a := &scripted{replies: []reply{{400, "application/json", string(body)}}}
+		b := &scripted{replies: []reply{{200, "text/event-stream", anthropicAnswer}}}
+		scriptedOn(t, "a", provider.Chat, a)
+		scriptedOn(t, "b", provider.Anthropic, b)
+		refusalGroup(t, "a/m", "b/m")
+		path, ask := refusalErrorAsk(provider.Chat)
+		s := New()
+		code, reply := sendRefusalError(t, s, path, ask)
+		if code != 200 || !strings.Contains(reply, "from b") || a.n != 1 || b.n != 1 {
+			t.Fatalf("status %d: %s (a %d, b %d)", code, reply, a.n, b.n)
+		}
+		r := lastRoute(s)
+		if len(r.Tries) != 2 || r.Tries[0].Fail != failRefused || r.Tries[0].Rest != nil {
+			t.Fatalf("refusal was not recorded, or rested the account: %+v", r.Tries)
+		}
+	}
+}

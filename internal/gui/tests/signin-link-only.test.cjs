@@ -124,10 +124,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           const { context, page, errors } = await newPage(browser, 900, server(lang, true, sign, []));
           await page.goto("http://magpie.test/?view=providers");
           await page.locator("#addProvider").click();
-          const sheet = page.locator("#addSheet");
-          await sheet.locator('.tile[data-pick="Factory"] .n').click();
-          const box = sheet.locator(".signing");
-          await box.locator("button", { hasText: w.anyway }).click();
+          // Renewing an existing account follows Settings. New accounts have
+          // their own proxy-first policy, covered in signin-proxy-first.
+          await page.evaluate(() => startSignIn("factory", false, undefined, { user: "existing" }));
+          const box = page.locator("#addSheet .signing");
           await box.locator(".signlink").waitFor();
           assert.equal(await box.locator(".signlink code").textContent(), LINK);
           assert.equal(await box.locator(".signlink button.copy").getAttribute("title"), w.copy);

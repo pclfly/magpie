@@ -116,9 +116,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await box.locator(".why", { hasText: "Required" }).waitFor();
         await team.fill("blue");
         await team.press("Enter");
-        await box.locator(".s", { hasText: "Paste the code FakeCo shows." }).waitFor();
+        await box.locator(".signlink").waitFor();
+        const held = await page.evaluate(() => t("Pick the proxy below first, then open the sign-in page when you are ready."));
+        assert((await box.textContent()).includes(held));
         const signin = asked.find(([k]) => k === "signin")[1];
-        assert.deepEqual(signin, { provider: "fakeco", method: 1, inputs: { where: "work", team: "blue" } });
+        assert.deepEqual(signin, { provider: "fakeco", method: 1, inputs: { where: "work", team: "blue" }, linkOnly: true });
         if (process.env.ARTIFACT_DIR) await box.screenshot({ path: path.join(process.env.ARTIFACT_DIR, `plugin-code-${engine}-${lang}.png`) });
         const code = box.getByRole("textbox", { name: w.code });
         await code.fill("abc123");

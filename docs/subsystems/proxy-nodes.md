@@ -9,7 +9,7 @@ can see which node is worth binding.
 
 | Part | Responsibility | Source |
 | --- | --- | --- |
-| Subscription | `Parse` reads a Clash YAML document's `proxies` list into `Node`s, in the file's order, and keeps the document for `Plan`. One holding only `proxy-providers` is refused with what to do, since the nodes come from a vendor's own list. A body that isn't a Clash document — a vendor's list of node links, base64 of one URI a line — is read as that: ss, vmess, vless, trojan, hysteria2, anytls and tuic become the proxies their own clients send, named by the link's fragment, and two links named alike are numbered. | [`subscription.go`](../../internal/kernel/subscription.go), [`links.go`](../../internal/kernel/links.go) | | [`subscription.go`](../../internal/kernel/subscription.go) |
+| Subscription | `Parse` reads a Clash YAML document's `proxies` list into `Node`s, in the file's order, and keeps the document for `Plan`. One holding only `proxy-providers` is refused with what to do, since the nodes come from a vendor's own list. A body that isn't a Clash document — a vendor's list of node links, base64 of one URI a line — is read as that: ss, vmess, vless, trojan, hysteria2, anytls and tuic become the proxies their own clients send, named by the link's fragment, and two links named alike are numbered. | [`subscription.go`](../../internal/kernel/subscription.go), [`links.go`](../../internal/kernel/links.go) |
 | Merging | `Merge` writes the one document the kernel runs: every turned-on subscription's proxies, in the state's order, plus nothing else of the vendors'. A node whose name another subscription's already takes is carried as `name (subscription)`, since one kernel can't hold two proxies called alike; a vendor's `proxy-groups` is dropped, because a group picks its own node and two vendors' groups would name nodes the other doesn't have. | [`subscription.go`](../../internal/kernel/subscription.go) |
 | Fetching | `Fetch` gets one subscription's document through magpie's global proxy choice, with the user's headers, bounded at 8 MiB. It asks as any client first: a vendor that serves a list of links (朵朵机场: 29 nodes) serves the whole list that way, where its Clash file carries a few of them (three). A vendor that refuses that ask, or answers something that isn't a subscription, is asked again as the kernel it runs — `clash.meta/<version>` — since a vendor gates its Clash file on a Clash client's agent. A document that parses replaces the copy kept of that subscription; one that doesn't is kept beside it as `subscription-<hash>.broken`, never over it, so a vendor's maintenance page doesn't unbind every account. The first subscription's copy stays where it always was, `cache/kernel/subscription.yaml`; every one added after has its own file, named by its id. `Loaded` is the kept copy, which the kernel starts from. A subscription the user imported from a file of their own has no address: `ImportSource` keeps the file as that subscription's copy and it is never fetched (`Refresh` says so) — importing it again is how it is updated. | [`state.go`](../../internal/kernel/state.go) |
 | Keeping nodes out | A subscription's `Exclude` words and the nodes the user turned off (`State.Off`) are left out of the merge, so neither the kernel nor a test carries them: a word matches a node's name in either case, and an off node stays in the page's list to be turned back on. A node with a port can't be excluded or turned off — that port is where an account goes out today — so `SaveSource` and `SetOff` refuse one and name it. | [`manager.go`](../../internal/kernel/manager.go), [`subscription.go`](../../internal/kernel/subscription.go) |
@@ -19,12 +19,13 @@ can see which node is worth binding.
 | The binary | mihomo `v1.19.34`, fetched on first use into `cache/kernel/<version>/`, for windows/amd64, windows/arm64, linux/amd64 and linux/arm64. mihomo publishes no checksum file beside a release, so each file's SHA-256 is pinned in `builds`; a build whose checksum isn't pinned is refused rather than run unverified, and a download whose bytes don't match is discarded before it is unpacked. amd64 takes the `compatible` build, which runs where the vendor's default needs newer instructions. | [`binary.go`](../../internal/kernel/binary.go) |
 | The control interface | `Start` starts the kernel with the plan's configuration plus one `external-controller` magpie writes for itself: `127.0.0.1`, a port free at that start and outside the nodes' range, and a secret made for that start (`WithControl`). It is how a node is tested without a listener of its own, which is what lets a hundred-node list be measured on a 512-port range. It is in the configuration file the kernel runs and nowhere else: not in `kernel.json`, not in an API answer, not on the page. | [`run.go`](../../internal/kernel/run.go), [`probe.go`](../../internal/kernel/probe.go) |
 | Running | `Start` writes the configuration and runs the binary with `-f`/`-d`, in a process tree of its own (`proc.StartTree`: a job on Windows, which ends with magpie; a session on Unix, which does not). So a start first ends the kernels no live magpie owns and waits for the ports the plan binds to be free (`clearPorts`, [`leftovers.go`](../../internal/kernel/leftovers.go)): a kernel left behind by a magpie that is gone — a command that did its work, one that was killed — would otherwise hold those ports and answer for the kernel just started. The processes are listed by `proc.Family`, which reads `/proc` where `ps` isn't there to ask (a minimal container image). It then waits until every planned port answers, or the process ends first, and reports the process's own ending then. `Stop` says whether the process ended; one that didn't is ended by the next start. `TestConfig` asks mihomo `-t` before anything starts, so a vendor's broken node is a message there rather than a kernel that fails every request through one port, and a `-t` run asked for without a deadline of its own gets `testConfigWait`. | [`run.go`](../../internal/kernel/run.go) |
-| The manager | `Manager` holds the state saved in `kernel.json` (the subscriptions, the nodes picked from each, `autoStart`), starts and stops the one kernel, and on `Refresh` drops the picks a new list no longer has. A subscription the vendor refuses keeps the copy kept of it rather than taking every bound account offline. | [`manager.go`](../../internal/kernel/manager.go) |
+| The manager | `Manager` holds the state saved in `kernel.json` (the subscriptions, the nodes picked from each, `autoStart`), starts and stops the one kernel, and on `Refresh` drops the picks a new list no longer has. A subscription the vendor refuses keeps the copy kept of it rather than taking every bound account offline. `WatchRefresh` checks while magpie runs for an enabled online subscription more than a day old (`Stale`) and fetches the due lists again; a local file and a turned-off subscription are never due. | [`manager.go`](../../internal/kernel/manager.go) |
 | Testing | `Test` measures the delay through each pick in the background, eight at a time, and records each as it lands, so a page testing a vendor's eighty nodes isn't one long request. A test asks the kernel's control interface (`/proxies/<name>/delay`) to reach `http://www.gstatic.com/generate_204` through that node within five seconds: the kernel makes the connection, which is the only way to measure a node with no listener. Results are kept in memory with the time they were measured. | [`probe.go`](../../internal/kernel/probe.go), [`manager.go`](../../internal/kernel/manager.go) |
-| The plugin | `plugins/proxynodes` is the one owner of the process: `Apply` makes the manager, `Serve`s it for the API and the page and keeps the function that takes it out (a disposed plugin's manager is retired, and starts no kernel), starts `WatchHealth` (cancelled on dispose), and `Stop`s it on dispose, so turning the plugin off ends the kernel. `autoStart` in `kernel.json` starts it at magpie's start, in the background, and only where magpie serves (`plugin.ServesPages`): a command that does its work and ends starts none, since nothing would stop the kernel it left. A subscription last read more than a day ago is fetched first, and the nodes that have ports are measured once the kernel is up; the start runs on the plugin's own context, so one under way when the plugin goes ends with it. `InUse` counts the nodes picked, which keeps the plugin on while an account is bound. Magpie stopping disposes of the plugins (`pluginrt.Stop`), which ends the kernel. | [`proxynodes.go`](../../plugins/proxynodes/proxynodes.go) |
+| The plugin | `plugins/proxynodes` is the one owner of the process: `Apply` makes the manager, `Serve`s it for the API and the page and keeps the function that takes it out (a disposed plugin's manager is retired, and starts no kernel), starts `WatchHealth` (cancelled on dispose), and `Stop`s it on dispose, so turning the plugin off ends the kernel. `autoStart` in `kernel.json` starts it at magpie's start, in the background, and only where magpie serves (`plugin.ServesPages`): a command that does its work and ends starts none, since nothing would stop the kernel it left. A subscription last read more than a day ago is fetched first, and the nodes that have ports are measured once the kernel is up; the start runs on the plugin's own context, so one under way when the plugin goes ends with it. Where magpie serves, `WatchRefresh` also runs on the plugin's context, fetching an enabled online subscription again once it is more than a day old while magpie stays running; a local file imported from a file of the user's own and a turned-off subscription are never checked. `InUse` counts the nodes picked, which keeps the plugin on while an account is bound. Magpie stopping disposes of the plugins (`pluginrt.Stop`), which ends the kernel. | [`proxynodes.go`](../../plugins/proxynodes/proxynodes.go) |
 | The gate | `kernel.Serve`/`Served`/`Current` hold the manager the plugin put in place. Off, the API answers that the plugin is off rather than starting or stopping a kernel nothing owns. A manager taken out — another `Serve` replaced it, or the plugin was disposed — is retired: it starts no kernel after that, whatever still asks it to. | [`serve.go`](../../internal/kernel/serve.go) |
+| The binding adapter | `internal/nodebinds.Store` implements `kernel.BindingStore` using the provider package's public API. `plugins/proxynodes` supplies it with `kernel.WithBindings` when it constructs its manager. Provider persistence therefore remains outside the kernel package, and there are no package-global write callbacks. The first bind is adopted even when `kernel.json` had no prior binds. | [`binds.go`](../../internal/nodebinds/store.go), [`binds.go`](../../internal/kernel/binds.go) |
 | The API | `/api/nodes` (the state, the subscriptions, the nodes, the kernel, the test in progress), `/api/nodes/subscription` (a subscription added, saved under its id, imported from a file, deleted, turned on or off, or fetched again — `op` is `add`, `save`, `import`, `delete`, `enable` or `refresh`; an import sends the file's `file` name and its `content`), `/api/nodes/picked` (the nodes picked; the kernel restarted on the new plan), `/api/nodes/kernel` (start, stop, restart — a restart is a start, the plan made again), `/api/nodes/autostart`, `/api/nodes/off` (a node turned off, or back on; the kernel restarted), `/api/nodes/standin` (a port moved onto another node, or back onto its own — what the page's Move back does, and what `WatchHealth` does by itself), `/api/nodes/bind` (an account or a key to a node, or back to the provider's — or `targets`, several at once, which is the page's ticked rows — a key is named by the id its list gives it, `provider.KeyID`, which is what `keyProxies` keeps, and the answer is the drawing: the page takes every write's answer as its state), `/api/nodes/provider` (a provider's own row set to a node's port, or back to the settings' proxy), and `/api/nodes/test` (the delay through the nodes named). A bind is refused unless the kernel is running on that node: one picked but not started would fail every request through it. | [`nodes.go`](../../internal/gui/nodes.go) |
-| A provider's own row | A provider's row — the Proxy line its editor shows — set to a node's port, or back to the settings' proxy: `/api/nodes/provider`, written to `providers.json` as the editor's Custom would be, so the row and the page say the same thing. The accounts and keys with no node of their own go through it; a row whose port moved is set again from the page rather than followed by a bind. It needs the kernel running, as a bind does. | [`nodes.go`](../../internal/gui/nodes.go), [`kernel_binds.go`](../../internal/provider/kernel_binds.go) |
+| A provider's own row | A provider's row — the Proxy line its editor shows — set to a node's port, or back to the settings' proxy: `/api/nodes/provider`, written to `providers.json` as the editor's Custom would be, so the row and the page say the same thing. The accounts and keys with no node of their own go through it; a row whose port moved is set again from the page rather than followed by a bind. It needs the kernel running, as a bind does. | [`nodes.go`](../../internal/gui/nodes.go), [`store.go`](../../internal/nodebinds/store.go) |
 | The page | A `nav.page` part in `assets/plugins/proxynodes/`: the kernel's state and its start, stop and restart buttons, the subscriptions with their node counts, the count a word keeps out, last read and on/off, the form a subscription is added or edited in (its address or a file of the user's own, its user agent, its words), the nodes with their delays, a switch for whether each is carried, a tick for a test and the port each picked one has — filterable by subscription — and the accounts and keys grouped under their provider — five or more of them start folded away, its head showing and hiding them, and its own row stays out of the fold — filterable by it and by the node they go out through (the accounts on one node ticked together and taken to another), ticked to take one node together, each choosing the node it goes out through, and each provider's own row — the Proxy line its editor shows — set to a node's port here too. It reads itself again while a test runs. | [`client.js`](../../internal/gui/assets/plugins/proxynodes/client.js) |
 
 ## How a binding is used
@@ -70,12 +71,14 @@ couldn't reach it), so a vendor's 300-node list costs one line of
 configuration per node and not a port.
 
 - **A subscription is read** when it is added or edited (the form's Save
-  and fetch), when its Update now is pressed, when Update all is, and at
-  magpie's start when it was last read more than 24 hours ago. Not on a
-  timer of its own, and not by a start: ticking a node restarts the kernel
-  and must not ask four vendors for their lists. One the user imported from
-  a file of their own is never read: the file is the subscription, and
-  importing it again replaces it.
+  and fetch), when its Update now is pressed, when Update all is, at
+  magpie's start when it was last read more than 24 hours ago, and while
+  magpie runs when it becomes more than 24 hours old (`WatchRefresh`, a
+  timer that checks whether an enabled online subscription is due and fetches
+  it again). Not by a start: ticking a node restarts the kernel and must not
+  ask four vendors for their lists. One the user imported from a file of
+  their own is never read, and a turned-off subscription is never fetched:
+  the file is the subscription, and importing it again replaces it.
 - **A node is measured** when its Test button is pressed, when Test
   selected or Test all is, when it is given a port for the first time, and
   once at a start for the nodes that already have ports. No timer: a test
@@ -155,6 +158,10 @@ page's own move, `TestATurnedOffNodeCannotServeAPort` the switch, and
 `TestANodesOffAndOn`, `TestANodesBatchBind` and
 `TestANodesProviderGetsANode` hold the page's new writes; `TestStartReadsTheKeptCopy`
 and `TestARefreshThatFailsKeepsTheKeptList` hold a vendor outage;
+`TestWatchRefreshFetchesADueOnlineSubscription` holds the runtime timer
+fetching a due online subscription and leaving a local file and a
+turned-off subscription alone, and `TestStaleAndNextRefreshSkipLocalAndTurnedOff`
+holds which subscriptions it looks at;
 `TestTheSingleSubscriptionMagpieHadBecomesTheFirst` holds the state read
 from a magpie before the list, and `TestSavingTheFirstSubscriptionEditsIt`
 that its empty id is never taken for an add; `TestTurnOffRefusesWhileNodesHavePorts` and
@@ -200,35 +207,12 @@ when it was written; that check is not in the suite.
 
 ## What this adds to magpie's own files
 
-Almost everything is a file of its own, which an upstream merge never
-touches:
+Feature logic and assets are kept in local packages and plugin directories:
 
-- `internal/kernel/` — the subscription, the plan, the kernel's process, the
-  binds (a package of its own);
-- `plugins/proxynodes/` — the built-in plugin;
-- `internal/gui/nodes.go`, `internal/gui/nodes_binds.go` — the page's API;
-- `internal/gui/assets/plugins/proxynodes/` — the page's files;
-- `internal/provider/kernel_binds.go`, `internal/provider/appclient.go` — the
-  hooks the providers' package gives the kernel.
+- `internal/kernel/` contains node planning, persistence state, and process management.
+- `internal/nodebinds/store.go` adapts provider persistence through the provider API.
+- `plugins/proxynodes/` owns the built-in plugin lifecycle.
+- `internal/gui/nodes.go` and `internal/gui/nodes_binds.go` implement the route handlers.
+- `internal/gui/assets/plugins/proxynodes/` contains the page registered through `nav.page`.
 
-The files of magpie's own that carry a hook are these, and nothing else.
-Each is one small hunk, so a merge with upstream is a matter of resolving
-them by hand:
-
-| File | What was added | Why |
-| --- | --- | --- |
-| `plugins/all/all.go` | one import | registers the built-in plugin |
-| `internal/gui/api.go` | `nodesRoutes(mux)` | the page's API routes |
-| `internal/gui/assets/index.html` | a stylesheet, two scripts, the sidebar button | the page and its way in |
-| `internal/gui/assets/app.js` | the sign-in sheet offers a page's nodes, and an account add holds its page until a proxy is picked | the sign-in half |
-| `internal/gui/assets/i18n.js` | the words `app.js` says for it | the core's words are the core's |
-| `internal/cli/settings_parity_test.go` | the routes in `notYet` | every route is named there |
-| `internal/plugin/host.go` | `ServesPages` | the plugin asks whether this magpie serves, before it starts a kernel |
-| `internal/pluginrt/config.go` | `Stop` | magpie stopping disposes of the plugins, which ends the kernel |
-| `internal/cli/main.go` | `pluginrt.Stop()` as the command ends | what a plugin registered for "magpie stops" runs |
-| `internal/gui/core_budget_test.go` | its byte budget | a core script's budget is met or raised by name |
-| `internal/gui/builtins_test.go` | one more built-in | the count and the Essentials list |
-| `docs/subsystems/README.md` | one row | the index |
-
-A merge that conflicts in one of these is resolved by keeping both sides'
-hooks; nothing else in this package depends on how the line is worded.
+The remaining core integration points and their removal conditions are listed in [Custom development](../custom-development.md).

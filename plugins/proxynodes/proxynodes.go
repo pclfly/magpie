@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/yetone/magpie/internal/kernel"
+	"github.com/yetone/magpie/internal/nodebinds"
 	"github.com/yetone/magpie/internal/plugin"
 	"github.com/yetone/magpie/internal/pluginrt"
 )
@@ -32,7 +33,7 @@ func init() {
 		Parts:  []pluginrt.Part{{Slot: "nav.page", Key: "proxynodes"}},
 		Client: []string{"i18n.js", "proxynodes.css", "client.js"},
 		Apply: func(c *pluginrt.Ctx) error {
-			m := kernel.New()
+			m := kernel.New(kernel.WithBindings(nodebinds.Store{}))
 			c.OnDispose(m.Stop)
 			// the gate answers the function that takes this manager out:
 			// dropped, a disposed plugin still hands its manager to the
@@ -49,35 +50,43 @@ func init() {
 			// would leave one holding the ports behind it, beside the
 			// running magpie's, with nothing to stop it — the rule the
 			// plugin host follows too (#7146)
-			if !m.State().AutoStart || !plugin.ServesPages() {
+			if !plugin.ServesPages() {
 				return nil
 			}
-			// a kernel the user asked to start with magpie, started in the
-			// background: a vendor that is slow, or down, mustn't hold up
-			// the window, and the start outlives whatever asked for it
+			// the kernel the user asked to start with magpie, and the timer
+			// that keeps online subscriptions fresh while magpie runs: a
+			// vendor that is slow, or down, mustn't hold up the window, and
+			// the work outlives whatever asked for it
 			go func() {
-				// of the plugin's own context, so that a start under way
-				// when the plugin goes ends with it
-				ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-				defer cancel()
-				// a subscription last read more than a day ago is fetched
-				// again before the kernel starts on it: a vendor's list
-				// meant to be a day old at most, and a vendor that is down
-				// keeps the copy kept of it, so the start goes ahead either
-				// way
-				if m.Stale() {
-					if _, err := m.Refresh(ctx, ""); err != nil {
-						log.Printf("proxynodes: a subscription wasn't read: %v", err)
+				if m.State().AutoStart {
+					// of the plugin's own context, so that a start under way
+					// when the plugin goes ends with it
+					ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+					// a subscription last read more than a day ago is fetched
+					// again before the kernel starts on it: a vendor's list
+					// meant to be a day old at most, and a vendor that is down
+					// keeps the copy kept of it, so the start goes ahead either
+					// way
+					if m.Stale() {
+						if _, err := m.Refresh(ctx, ""); err != nil {
+							log.Printf("proxynodes: a subscription wasn't read: %v", err)
+						}
+					}
+					_, err := m.Start(ctx)
+					cancel()
+					if err != nil {
+						log.Printf("proxynodes: the kernel didn't start: %v", err)
+					} else {
+						// the nodes that carry accounts are measured once they are
+						// up: what a node's delay says is worth knowing without a
+						// click
+						m.Test(m.Picks())
 					}
 				}
-				if _, err := m.Start(ctx); err != nil {
-					log.Printf("proxynodes: the kernel didn't start: %v", err)
-					return
-				}
-				// the nodes that carry accounts are measured once they are
-				// up: what a node's delay says is worth knowing without a
-				// click
-				m.Test(m.Picks())
+				// online subscriptions are fetched again once a day while
+				// magpie runs; a local file is never fetched
+				// (kernel.WatchRefresh)
+				m.WatchRefresh(ctx)
 			}()
 			return nil
 		},
