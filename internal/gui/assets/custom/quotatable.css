@@ -2,7 +2,7 @@
 .qt { table-layout: fixed; }
 .qt .qt-sub { width: 190px; min-width: 140px; max-width: 190px; overflow: hidden; }
 .qt .qt-w { min-width: 104px; }
-.qt .qt-acct { width: 150px; overflow: hidden; }
+.qt .qt-acct { width: 220px; overflow: hidden; }
 .qt .qt-id, .qt .qt-win { min-width: 0; }
 .qt .qt-id b { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .qt .plan, .qt .qt-reset { overflow: hidden; text-overflow: ellipsis; }

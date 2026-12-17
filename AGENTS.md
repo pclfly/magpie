@@ -1,6 +1,6 @@
 # Notes for coding agents
 
-This is a local `yetone/magpie` fork. Follow [Custom development](docs/custom-development.md), prefer official plugin hooks, and check them against source.
+Local fork of `yetone/magpie`. Follow [Custom development](docs/custom-development.md) and prefer official plugin hooks verified against source.
 
 ## Secrets, commits and forking
 
@@ -34,13 +34,17 @@ base and worktree. Do not fetch or rebase without an explicit task.
 
 ## Subsystem design and review
 
-Read a subsystem's [design reference](docs/subsystems/README.md) before
-changing it, and verify the source it links; a PR follows its
-documentation, semantic-change and review rules.
+Use the relevant [subsystem reference](docs/subsystems/README.md),
+verify its source, and follow its PR and review rules.
 
 ## Code standards
 
-Write and review against the [code standards](docs/code-standards.md).
+Write and review with [code standards](docs/code-standards.md).
+
+## Translations
+
+Before changing UI strings, read [translating](docs/translating.md)
+for dictionaries, checks and the Korean glossary.
 
 ## Community PRs
 

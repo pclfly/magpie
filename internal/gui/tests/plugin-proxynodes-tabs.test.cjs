@@ -50,7 +50,7 @@ function serve(lang, running) {
 }
 
 const WORD = {
-  en: { all: "All", on: "Enabled", listening: "Listening", unlistening: "Not listening", failed: "Failed" },
+  en: { all: "All", on: "Enabled", listening: "Listening nodes", unlistening: "Not listening", failed: "Failed" },
   zh: { all: "全部", on: "启用", listening: "监听中", unlistening: "未监听", failed: "失败" },
 };
 

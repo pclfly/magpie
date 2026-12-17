@@ -54,6 +54,7 @@ func aPlanFor(t *testing.T, id string, picks []Pick) *Plan {
 // a bind made by hand) is set right at the next start, and the account
 // follows its node rather than whatever took the old port.
 func TestABindTakesThePlansAddress(t *testing.T) {
+	ownState(t)
 	written := aWriter(t)
 	m := New(WithBindings(written))
 	bind := Bind{Provider: "codex", User: "a@example.com", Sub: "one", Node: "JP Tokyo 01"}
@@ -79,6 +80,7 @@ func TestABindTakesThePlansAddress(t *testing.T) {
 // left as it was: a request through it fails, which is better than going
 // out through whatever node took the port.
 func TestAStaleBindIsReportedAndLeftAlone(t *testing.T) {
+	ownState(t)
 	written := aWriter(t)
 	m := New(WithBindings(written))
 	bind := Bind{Provider: "codex", User: "a@example.com", Sub: "one", Node: "JP Tokyo 01"}
@@ -107,6 +109,7 @@ func TestAStaleBindIsReportedAndLeftAlone(t *testing.T) {
 // A bind is one per account: binding it again replaces the node it was on,
 // and unbinding leaves it following its provider's proxy again.
 func TestABindIsOnePerAccount(t *testing.T) {
+	ownState(t)
 	written := aWriter(t)
 	m := New(WithBindings(written))
 	if _, err := m.SetBind(Bind{Provider: "codex", User: "a@example.com", Sub: "one", Node: "JP Tokyo 01"}); err != nil {
@@ -129,6 +132,7 @@ func TestABindIsOnePerAccount(t *testing.T) {
 
 // The state keeps the binds, so a restart of magpie doesn't lose them.
 func TestBindsAreKeptAcrossARestart(t *testing.T) {
+	ownState(t)
 	written := aWriter(t)
 	m := New(WithBindings(written))
 	if _, err := m.SetBind(Bind{Provider: "codex", Key: "sk-1", Sub: "one", Node: "JP Tokyo 01"}); err != nil {
@@ -145,6 +149,7 @@ func TestBindsAreKeptAcrossARestart(t *testing.T) {
 // ApplyBinds without a writer is said, not silently done: a test of this
 // package alone has no providers' file.
 func TestApplyBindsWithoutAWriterSaysSo(t *testing.T) {
+	ownState(t)
 	m := New()
 	if _, err := m.SetBind(Bind{Provider: "codex", User: "a@example.com", Sub: "one", Node: "JP Tokyo 01"}); err != nil {
 		t.Fatal(err)
@@ -168,6 +173,7 @@ func TestStartAppliesTheBinds(t *testing.T) {
 	wasTest := testConfigFn
 	testConfigFn = func(context.Context, string, *Plan) error { return nil }
 	t.Cleanup(func() { testConfigFn = wasTest })
+	ownState(t)
 	written := aWriter(t)
 
 	srv := aVendor(t, clashYAML, 0, "")

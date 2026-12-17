@@ -12,6 +12,7 @@ import (
 // manager was put in its place — starts no kernel: nothing would own the
 // process it left, and nothing would stop it.
 func TestAManagerTheGateTookOutStartsNoKernel(t *testing.T) {
+	ownState(t)
 	m := New()
 	remove := Serve(m)
 	t.Cleanup(func() { m.Stop(); remove() })
@@ -28,6 +29,7 @@ func TestAManagerTheGateTookOutStartsNoKernel(t *testing.T) {
 
 // The manager in place still starts one; the one it replaced doesn't.
 func TestAManagerAnotherOneReplacedStartsNoKernel(t *testing.T) {
+	ownState(t)
 	first := New()
 	removeFirst := Serve(first)
 	t.Cleanup(func() { first.Stop(); removeFirst() })
