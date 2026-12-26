@@ -75,3 +75,37 @@ func TestABindOfAProviderThatIsThereIsKeptWhenItsNodeIsGone(t *testing.T) {
 		t.Fatalf("binds %+v: a bind whose node is gone was taken out", binds)
 	}
 }
+
+// A bind of a key that was removed or replaced at its provider is taken
+// out at the next start: the provider no longer has that key, so no
+// account row can show it and no request can use it, and counting it made
+// the page say accounts go out through a node the account list never had.
+func TestABindOfAKeyThatIsGoneIsTakenOut(t *testing.T) {
+	ownState(t)
+	written := aWriter(t)
+	written.exists = func(string) bool { return true }
+	written.account = func(provider, user, key string) bool { return key == "live-key" }
+
+	m := New(WithBindings(written))
+	if _, err := m.SetBind(Bind{Provider: "relay", Key: "live-key", Sub: "one", Node: "JP Tokyo 01"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.SetBind(Bind{Provider: "relay", Key: "gone-key", Sub: "one", Node: "JP Tokyo 01"}); err != nil {
+		t.Fatal(err)
+	}
+	plan := aPlanFor(t, "one", []Pick{{Sub: "one", Node: "JP Tokyo 01"}})
+	if _, err := m.ApplyBinds(plan); err != nil {
+		t.Fatal(err)
+	}
+	binds := m.Binds()
+	if len(binds) != 1 || binds[0].Key != "live-key" {
+		t.Fatalf("binds %+v: the bind of a key the provider no longer holds was kept", binds)
+	}
+	if _, ok := written.written["relay/gone-key"]; ok {
+		t.Fatal("an address was written for a key the provider no longer holds")
+	}
+	// and it stays out across a restart, as kernel.json holds it
+	if again := New(); len(again.Binds()) != 1 || again.Binds()[0].Key != "live-key" {
+		t.Fatalf("binds after a restart: %+v", again.Binds())
+	}
+}

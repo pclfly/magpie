@@ -22,6 +22,40 @@ func (Store) ProviderExists(id string) bool {
 	return err == nil
 }
 
+// AccountExists says whether the provider still holds the bind's key or
+// signed-in account. A provider of keys has the key by KeyID; its accounts
+// are the logins the provider lists. A provider with neither an account nor
+// a key is unknown, not gone, and its binds are kept.
+func (Store) AccountExists(id, user, key string) bool {
+	p, err := provider.Find(id)
+	if err != nil {
+		return false
+	}
+	if key != "" {
+		for _, k := range p.KeyList() {
+			if k.ID == key {
+				return true
+			}
+		}
+		return false
+	}
+	if user == "" {
+		return false
+	}
+	if p.Account == nil {
+		// a provider of keys has no user-keyed account to match; one with
+		// no keys at all can't be told from an account provider whose
+		// sign-in couldn't be read, so keep the bind
+		return len(p.KeyList()) == 0
+	}
+	for _, u := range p.AccountRefs() {
+		if strings.EqualFold(u, user) {
+			return true
+		}
+	}
+	return false
+}
+
 func (Store) WriteProviderProxy(id, addr string) error {
 	p, err := provider.Find(id)
 	if err != nil {

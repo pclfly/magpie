@@ -13,6 +13,11 @@ type BindingStore interface {
 	WriteAccountProxy(Bind, string) error
 	WriteProviderProxy(id, addr string) error
 	ProviderExists(id string) bool
+	// AccountExists says whether the provider still holds the account or
+	// key the bind names: a key its KeyList has, or an account its logins
+	// have. A bind left behind by a removed or replaced key is no account
+	// any page can show, and no request can use it.
+	AccountExists(provider, user, key string) bool
 	AccountProxies() []AccountProxy
 }
 
@@ -206,7 +211,7 @@ func (m *Manager) applyBindsLocked(plan *Plan) (stale []Bind, err error) {
 		return nil, ErrNoWriter
 	}
 	m.adoptBindsLocked(plan)
-	m.dropGoneProvidersLocked()
+	m.dropGoneBindsLocked()
 	for _, b := range m.state.Binds {
 		binding, ok := plan.BindingFor(b.Sub, b.Node)
 		if !ok {
@@ -224,38 +229,49 @@ func (m *Manager) applyBindsLocked(plan *Plan) (stale []Bind, err error) {
 	return stale, nil
 }
 
-// dropGoneProvidersLocked takes out of the state the binds of providers
-// that are gone: nothing could write their address, since the provider
-// isn't there to hold one, and the page has no provider to take them back
-// on — so every start would ask again and say so. A provider that is
-// switched off is still there, and its binds wait for it.
-func (m *Manager) dropGoneProvidersLocked() {
+// dropGoneBindsLocked takes out of the state the binds of providers,
+// accounts or keys that are gone: nothing could write their address since
+// the provider no longer holds them, and the page has no account row to
+// show them on — so they would only count as accounts using a node that
+// nobody can find. A provider that is switched off is still there, and its
+// binds wait for it.
+func (m *Manager) dropGoneBindsLocked() {
 	if m.bindings == nil || len(m.state.Binds) == 0 {
 		return
 	}
 	kept := make([]Bind, 0, len(m.state.Binds))
 	gone := map[string]bool{}
+	dropped := 0
 	for _, b := range m.state.Binds {
 		if !m.bindings.ProviderExists(b.Provider) {
 			gone[b.Provider] = true
 			continue
 		}
+		if !m.bindings.AccountExists(b.Provider, b.User, b.Key) {
+			dropped++
+			continue
+		}
 		kept = append(kept, b)
 	}
-	if len(gone) == 0 {
+	if len(gone) == 0 && dropped == 0 {
 		return
 	}
 	m.state.Binds = kept
 	if err := SaveState(m.state); err != nil {
-		m.log.Printf("kernel: taking out the binds of the providers that are gone: %v", err)
+		m.log.Printf("kernel: taking out the binds of providers, accounts or keys that are gone: %v", err)
 		return
 	}
-	names := make([]string, 0, len(gone))
-	for id := range gone {
-		names = append(names, id)
+	if len(gone) > 0 {
+		names := make([]string, 0, len(gone))
+		for id := range gone {
+			names = append(names, id)
+		}
+		sort.Strings(names)
+		m.log.Printf("kernel: took out the binds of %s: the provider is gone", strings.Join(names, ", "))
 	}
-	sort.Strings(names)
-	m.log.Printf("kernel: took out the binds of %s: the provider is gone", strings.Join(names, ", "))
+	if dropped > 0 {
+		m.log.Printf("kernel: took out %d binds of accounts or keys their provider no longer holds", dropped)
+	}
 }
 
 // lessBind orders binds as the page lists them: by provider, then the

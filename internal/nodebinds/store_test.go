@@ -111,3 +111,23 @@ func TestStorePersistsProxiesThroughProviderAPI(t *testing.T) {
 		t.Fatal("a missing provider was created by a proxy write")
 	}
 }
+
+// TestStoreKnowsTheKeysAProviderHolds: a key replaced or removed at its
+// provider is no longer one of its KeyList IDs, so the bind it left is
+// reported gone and the kernel can drop it.
+func TestStoreKnowsTheKeysAProviderHolds(t *testing.T) {
+	const id = "node-keys-fixture"
+	if err := provider.Save(provider.Provider{ID: id, Chat: "https://example.test/v1", Key: "live-fixture-key"}); err != nil {
+		t.Fatal(err)
+	}
+	store := Store{}
+	if !store.AccountExists(id, "", provider.KeyID("live-fixture-key")) {
+		t.Fatal("a key the provider holds was reported gone")
+	}
+	if store.AccountExists(id, "", "a-key-the-provider-no-longer-holds") {
+		t.Fatal("a key the provider no longer holds was reported present")
+	}
+	if store.AccountExists("absent-fixture", "", provider.KeyID("live-fixture-key")) {
+		t.Fatal("a missing provider was reported as holding a key")
+	}
+}

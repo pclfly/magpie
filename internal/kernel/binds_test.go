@@ -12,6 +12,7 @@ import (
 type testBindingStore struct {
 	written map[string]string
 	exists  func(string) bool
+	account func(provider, user, key string) bool
 	proxies []AccountProxy
 }
 
@@ -25,6 +26,9 @@ func (s *testBindingStore) WriteProviderProxy(id, addr string) error {
 }
 func (s *testBindingStore) ProviderExists(id string) bool {
 	return s.exists == nil || s.exists(id)
+}
+func (s *testBindingStore) AccountExists(provider, user, key string) bool {
+	return s.account == nil || s.account(provider, user, key)
 }
 func (s *testBindingStore) AccountProxies() []AccountProxy { return s.proxies }
 

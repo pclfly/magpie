@@ -38,7 +38,7 @@ magpie.plugin("proxynodes", (ctx) => {
       let s;
       try { s = await api("nodes"); } catch { return []; }
       if (featuresOff.has("proxynodes") || !s?.running) return [];
-      return (s.nodes || []).filter((n) => pnListening(n)).map((n) => ({
+      return (s.nodes || []).filter((n) => pnOwnPort(n)).map((n) => ({
         v: n.address, name: pnNodeLabel(n, s.subscriptions), literalName: true, note: t("through the kernel"),
       }));
     },
@@ -588,11 +588,11 @@ function pnNodes(s) {
 }
 
 // pnNodeMatch is whether a node is in the tab picked: all, the carried
-// ones (enabled), the ones with a port (listening), the ones without one
-// (not listening) and the ones whose last test failed. A node never tested
-// is not failed; a node turned off or filtered out is neither enabled nor
-// listening, and is in Not listening with the ones that simply have no
-// port.
+// ones (enabled), the ones listening (with their own port, or answering on
+// another node's port), the ones not listening and the ones whose last test
+// failed. A node never tested is not failed; a node turned off or filtered
+// out is neither enabled nor listening, and is in Not listening with the
+// ones that simply have no port.
 function pnNodeMatch(n, tab, running) {
   switch (tab) {
     case "on": return !n.off && !n.filtered;
@@ -603,10 +603,15 @@ function pnNodeMatch(n, tab, running) {
   }
 }
 
-// pnListening is whether a node has a port the kernel listens on now: a
-// picked node with its address, while the kernel runs, as the sign-in sheet
-// reads it (the signInProxies page hook)
-const pnListening = (n) => !!n.picked && !!n.address;
+// pnOwnPort is whether a node has a port of its own the kernel listens on
+// now: a picked node with its address, while the kernel runs, as the
+// sign-in sheet reads it (the signInProxies page hook).
+const pnOwnPort = (n) => !!n.picked && !!n.address;
+
+// pnListening is whether the kernel listens on a port for a node: its own
+// picked port, or a port it answers on for another node whose own stopped
+// answering.
+const pnListening = (n) => pnOwnPort(n) || !!n.serves;
 
 // pnNodeLabel is a node as the page names it: its subscription's name, then
 // its own. Two vendors' lists have nodes called alike, and a name alone
@@ -650,7 +655,8 @@ function pnNodeRow(s, n, subs, use) {
     pnDraw();
   };
   row.append(sel);
-  const name = el("span", "who", pnNodeLabel(n, subs));
+  const name = el("span", "who");
+  name.append(el("span", "pn-nodename", pnNodeLabel(n, subs)));
   name.title = pnNodeLabel(n, subs);
   if (n.filtered) {
     name.append(el("span", "pn-flag", t("filtered out")));
@@ -817,21 +823,20 @@ function pnBind(s) {
     head.append(pick);
   }
   // the nodes these accounts go out through now, by name — a stale bind keeps
-  // the name of the node it left — or the provider's own proxy: the list
-  // filters by one, so the accounts that share a node are ticked together and
-  // taken to another in one write (2026-11-18)
-  const nodeOf = (r) => (r.bindNode ? pnKey({ sub: r.bindSub || "", name: r.bindNode }) : "own");
+  // the name of the node it left — an account's own proxy when it is a node's
+  // port, or its provider's own row's node: the list filters by one, so the
+  // accounts that share a node (even through a provider's own proxy) are
+  // ticked together and taken to another in one write
   const nodeOpts = [];
+  const nodeUses = new Map();
   for (const r of rows) {
-    const v = nodeOf(r);
-    if (nodeOpts.some((o) => o.v === v)) continue;
-    nodeOpts.push({
-      v,
-      name: r.bindNode ? pnNodeLabel({ sub: r.bindSub || "", name: r.bindNode }, s.subscriptions) : t("Provider's proxy"),
-      literalName: true,
-      note: "",
-    });
+    const at = pnAccountNode(r, picked, s.subscriptions);
+    nodeUses.set(at.v, (nodeUses.get(at.v) || 0) + 1);
+    if (nodeOpts.some((o) => o.v === at.v)) continue;
+    nodeOpts.push({ v: at.v, name: at.name, literalName: true, note: "" });
   }
+  for (const o of nodeOpts) o.note = t("{n} accounts and keys", { n: nodeUses.get(o.v) || 0 });
+  const nodeOf = (r) => pnAccountNode(r, picked, s.subscriptions).v;
   // a filter whose node no account is on any more goes back to every one, so
   // the list is never empty with nothing to say
   if (pnAcctNodeFilter !== "*" && !nodeOpts.some((o) => o.v === pnAcctNodeFilter)) pnAcctNodeFilter = "*";
@@ -1045,21 +1050,39 @@ function pnOwnProxyLabel(proxy) {
   return t("Custom");
 }
 
+// pnAccountNode is the node an account or key goes out through now, as the
+// node list and the account filter both see it: its own bind by name (a
+// stale bind keeps the node it left), the account's own proxy when it is a
+// picked node's address, or its provider's own row when the account has
+// neither. A proxy that isn't a node is "own", the provider's proxy group.
+function pnAccountNode(r, picked, subs) {
+  if (r.bindNode) {
+    const n = { sub: r.bindSub || "", name: r.bindNode };
+    return { v: pnKey(n), name: pnNodeLabel(n, subs), node: n };
+  }
+  const byAddress = r.current
+    ? picked.find((n) => String(n.address).toLowerCase() === String(r.current).toLowerCase())
+    : null;
+  const at = byAddress || (!r.current ? pnOwnNode(r.p, picked) : null);
+  if (at) return { v: pnKey(at), name: pnNodeLabel(at, subs), node: at };
+  return { v: "own", name: t("Provider's proxy"), node: null };
+}
+
 // pnUseCounts is how many accounts and keys go out through each node, by its
-// pick: the ones bound to it, and the ones with no node of their own under a
-// provider whose own row goes out through it.
+// pick: the ones bound to it, the ones whose own proxy is its address, and
+// the ones with no node of their own under a provider whose own row goes out
+// through it. Only rows the account list still holds are counted, and the
+// node filter reads the same node for each row.
 function pnUseCounts(s) {
   const use = {};
   const add = (n) => {
     const k = pnKey(n);
     use[k] = (use[k] || 0) + 1;
   };
-  for (const b of s.binds || []) add({ sub: b.sub || "", name: b.node });
   const picked = (s.nodes || []).filter((n) => n.picked && n.address);
   for (const r of pnAccountRows(s)) {
-    if (r.bindNode || r.current) continue;
-    const at = pnOwnNode(r.p, picked);
-    if (at) add(at);
+    const at = pnAccountNode(r, picked, s.subscriptions);
+    if (at.node) add(at.node);
   }
   return use;
 }

@@ -41,7 +41,7 @@ function serve(lang, posts, binds) {
   const owner = { id: "hub-lobsterai", name: "LobsterAI", icon: "generic", chat: "", models: [], agents: [], fallback: [], headers: {}, keyList: [], proxy: "" };
   owner.account = { agent: "hub-lobsterai", agentName: "LobsterAI", user: A, logins: [A, B, C, D].map((u, i) => ({ user: u, on: true, active: i === 0 })) };
   owner.accountProxies = {};
-  const other = { id: "fixture", name: "Fixture", icon: "generic", chat: "", models: [], agents: [], fallback: [], headers: {}, keyList: [], proxy: "" };
+  const other = { id: "fixture", name: "Fixture", icon: "generic", chat: "", models: [], agents: [], fallback: [], headers: {}, keyList: [], proxy: ADDR6 };
   other.account = { agent: "fixture", agentName: "Fixture", user: E, logins: [{ user: E, on: true, active: true }] };
   other.accountProxies = {};
   const provider = { providers: [owner, other], presets: [], excluded: [], gateway: { running: true, window: true } };
@@ -117,11 +117,18 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           { provider: "hub-lobsterai", user: A, sub: "", node: NODE6 },
           { provider: "hub-lobsterai", user: B, sub: "", node: NODE6 },
           { provider: "hub-lobsterai", user: C, sub: "a7879c87", node: JP },
-          { provider: "fixture", user: E, sub: "", node: NODE6 },
+          // E has no bind of its own: Fixture's own proxy is node6's port,
+          // and the account list must find E under node6 all the same
+          // a key removed at its provider leaves a bind no account row can
+          // show: it must not be counted among the node's accounts
+          { provider: "fixture", key: "a-removed-key", sub: "", node: NODE6 },
         ];
         await page.route("**/*", serve(lang, posts, binds));
         await page.goto("http://magpie.test/?view=proxynodes");
         await rowsOf(page).first().waitFor();
+
+        const useCount = (name) => page.locator("#pnNodes .pn-node", { hasText: name }).locator(".pn-use").textContent();
+        assert.equal((await useCount(NODE6)).trim(), "3", where);
 
         const nodePick = page.locator("#pnBind .pn-nodepick");
         const menu = page.locator(".proto-menu");
@@ -136,9 +143,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal((await nodePick.textContent()).trim(), allNodes, where);
         assert.equal(await rowsOf(page).count(), 5, where);
 
-        // node6's accounts, both providers' together
+        // node6's accounts, both providers' together; each option says how
+        // many accounts and keys go out through its node
         await nodePick.click();
         await menu.waitFor();
+        const menuNote = async (name) => (await menu.locator(".pm-item", { hasText: name }).locator(".pm-note").textContent()).trim();
+        assert.equal(await menuNote(NODE6), await say("{n} accounts and keys", { n: 3 }), where);
+        assert.equal(await menuNote(JP), await say("{n} accounts and keys", { n: 1 }), where);
+        assert.equal(await menuNote(ownProxy), await say("{n} accounts and keys", { n: 1 }), where);
         await menu.locator(".pm-item", { hasText: NODE6 }).click();
         await showRows(3);
         assert.deepEqual((await rowsOf(page).allTextContents()).sort(), [A, B, E], where);

@@ -41,9 +41,12 @@ A bind of a provider that is gone is taken out of the state at the next
 start (`ProviderExists`, set by `internal/provider` like the writes):
 nothing could write its address, since the provider isn't there to hold
 one, and the page has no provider to take it back on, so every start would
-ask again and say so. A provider that is switched off is still there, and
-its binds wait for it; a bind whose *node* is gone stays, as the page's to
-fix.
+ask again and say so. A bind of a key the provider removed or replaced is
+taken out the same way (`AccountExists`): no account row can show it and
+no request can use it, and counting it made the page say accounts go out
+through a node the account list never had. A provider that is switched off
+is still there, and its binds wait for it; a bind whose *node* is gone
+stays, as the page's to fix.
 
 ## A port whose node stops answering
 
@@ -59,9 +62,10 @@ why the page's accounts box and its *stale* marker need no change.
 
 A node is **carried** (in the kernel's configuration, so it can be tested)
 unless a word of its subscription's names it or the user turned it off. A
-node **listens** only when it is given a port, which is what an account or
-key is bound to; the 512 ports of `20001`–`20512` are for those alone, not
-for a vendor's whole list.
+node **listens** when it is given a port, which is what an account or key
+can be bound to, or while it answers on another node's port as its standin.
+The 512 ports of `20001`–`20512` are for those alone, not for a vendor's
+whole list.
 
 A port is 512 of them, `20001`–`20512`, and each is a listener mihomo
 holds open. A node gets one only when the user gives it one — which is what
@@ -109,10 +113,10 @@ configuration per node and not a port.
   it. A subscription whose nodes have ports can't be turned off or deleted
   until they are given back — those ports are where accounts go out today.
 - The nodes list's tabs are All, Enabled (carried: not turned off and not
-  filtered out), Listening (a picked node with its address, while the
-  kernel runs), Not listening (no port, or the kernel stopped) and Failed
-  (its last test failed; a node never tested is not failed)
-  (`pnNodeMatch` in [`client.js`](../../internal/gui/assets/plugins/proxynodes/client.js),
+  filtered out), Listening (a picked node with its address, or a node
+  serving another node's port, while the kernel runs), Not listening (no
+  listening port, or the kernel stopped) and Failed (its last test failed;
+  a node never tested is not failed) (`pnNodeMatch` in [`client.js`](../../internal/gui/assets/plugins/proxynodes/client.js),
   `plugin-proxynodes-tabs.test.cjs`).
 - Two subscriptions can name a node alike. The kernel's name for the
   second is `name (subscription)`; the page, the picks and the bindings
