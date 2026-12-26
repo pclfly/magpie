@@ -292,6 +292,7 @@ func gzipFile(path string) {
 	// at the first route to add, so a day with none leaves the .gz alone
 	tmp := path + ".gz.tmp"
 	var out *os.File
+	var bw *bufio.Writer
 	var z *gzip.Writer
 	fail := func() {
 		if out != nil {
@@ -316,7 +317,11 @@ func gzipFile(path string) {
 				}
 			}
 		}
-		z = gzip.NewWriter(out)
+		// flate hands its writer ~240 bytes at a time: straight to the
+		// file, a busy day's hundreds of MB were a million write calls a
+		// second while the hour's prune ran (abcd___1 on Discord)
+		bw = bufio.NewWriterSize(gzSink(out), 256<<10)
+		z = gzip.NewWriter(bw)
 		if !whole {
 			gzRoutes(old, func(l []byte) { z.Write(l); z.Write(nl) }) // written anew, its whole routes first
 		}
@@ -345,7 +350,7 @@ func gzipFile(path string) {
 		old.Close()
 	}
 	if added {
-		if z.Close() != nil || out.Sync() != nil || out.Close() != nil || steady.Rename(tmp, gzPath) != nil {
+		if z.Close() != nil || bw.Flush() != nil || out.Sync() != nil || out.Close() != nil || steady.Rename(tmp, gzPath) != nil {
 			fail()
 			os.Remove(tmp)
 			return
@@ -353,6 +358,10 @@ func gzipFile(path string) {
 	}
 	os.Remove(path)
 }
+
+// gzSink is what gzipFile's .gz is written to: the file, which a test
+// counts the writes to.
+var gzSink = func(f *os.File) io.Writer { return f }
 
 // routeKey is what a route is remembered by when a day's file is set
 // against its .gz.
@@ -680,6 +689,10 @@ type Tally struct {
 	Rest     *Rest          `json:"rest,omitempty"`   // how its latest try left it
 	RestAt   int64          `json:"restAt,omitempty"` // ms, of when it did
 	seen     int64          // ms, of the latest request that weighed it
+
+	// AccountID is Weighed.AccountID: what tells an account or key the
+	// provider still has from one removed since (#5895)
+	AccountID string `json:"accountId,omitempty"`
 }
 
 // tallied is the part of a kept route the tallies read: json.Unmarshal
@@ -812,6 +825,7 @@ func foldTally(tallies map[string]*Tally, line []byte) {
 		if a.seen == 0 || ms >= a.seen { // how the latest request weighed it
 			a.ID, a.Provider, a.Name, a.Icon, a.Preset = w.ID, w.Provider, w.Name, w.Icon, w.Preset
 			a.Who, a.User, a.Kind, a.Agent, a.Plan, a.Model, a.Routing, a.Rank = w.Who, w.User, w.Kind, w.Agent, w.Plan, w.Model, w.Routing, w.Rank
+			a.AccountID = w.AccountID
 			a.seen = ms
 		}
 		// a rest on one model alone says nothing of the account (#1960),
@@ -870,9 +884,17 @@ func foldTally(tallies map[string]*Tally, line []byte) {
 // HistoryRoute searches the request's day and its neighbours (the browser and
 // gateway may use different time zones), without holding up history writes.
 func HistoryRoute(id int64, day time.Time) (Route, bool) {
-	needle := []byte(`"id":` + strconv.FormatInt(id, 10) + `,`)
+	var days []string
 	for _, offset := range []int{0, -1, 1} {
-		want := day.AddDate(0, 0, offset).Format(dayForm)
+		days = append(days, day.AddDate(0, 0, offset).Format(dayForm))
+	}
+	return historyRouteIn(id, days)
+}
+
+// historyRouteIn searches days for the route id, one after another.
+func historyRouteIn(id int64, days []string) (Route, bool) {
+	needle := []byte(`"id":` + strconv.FormatInt(id, 10) + `,`)
+	for _, want := range days {
 		for _, d := range historyFiles(HistoryDir()) { // its numbered files too
 			if d.day != want {
 				continue

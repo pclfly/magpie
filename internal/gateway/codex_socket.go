@@ -51,7 +51,9 @@ import (
 // turn was a 502. Codex's own client sends a turn on a kept socket as a
 // delta after previous_response_id, so its messages stay small; magpie
 // does too (codex_socket_keep.go). A message as big as one refused 1009
-// goes straight over HTTP to that host for codexSocketShun (codexTooBig).
+// goes straight over HTTP to that host for codexSocketShun (codexTooBig),
+// and a host that keeps ending turns HTTP then answers is left to HTTP as
+// long (codexSentTwice).
 
 // codexSocketOff turns the socket off: the gateway's tests' fakes of the
 // ChatGPT backend speak HTTP, so TestMain sets it, and codex_socket_test
@@ -91,9 +93,14 @@ var codexSocketDial = 30 * time.Second
 // for headers before the reply is handed on.
 const codexSocketPrelude = 8
 
+type socketShun struct {
+	until time.Time
+	why   string
+}
+
 var (
 	codexShunMu sync.Mutex
-	codexShun   = map[string]time.Time{}
+	codexShun   = map[string]socketShun{}
 	// codexTooBig is the smallest message a host closed 1009 on, and
 	// until when messages that big go to it over HTTP; under codexShunMu.
 	codexTooBig = map[string]tooBig{}
@@ -101,6 +108,21 @@ var (
 	// codexKeepKey, goes whole (codexDeltaIgnored); under codexShunMu.
 	codexNoDelta = map[string]time.Time{}
 )
+
+// codexEcholess says whether host (a host[:port]) answers a delta without
+// naming its previous_response_id in response.created. OpenCode's gateway
+// (opencode.ai and its subdomains) takes the id and answers from the
+// conversation it names, but never echoes it: a plugin on the same
+// endpoint, key and socket asked "remember 4173", then "what number?",
+// then "+1", as deltas, and was answered 4173, then 4174 (dongkid on
+// #9501). Held to the echo, every delta to it was thrown away and its
+// conversation went whole (#9501, #10640). A stale id is still caught:
+// OpenCode answers it with an error frame (previous_response_not_found),
+// and an error frame on a kept socket sends the turn whole on a new one.
+// A package var so a test can name its own host.
+var codexEcholess = func(host string) bool {
+	return provider.OpenCodeURL("https://" + host)
+}
 
 // codexDeltaIgnored notes that k's host answered k's conversation's turn
 // sent after previous_response_id without saying it followed that
@@ -175,19 +197,43 @@ func refusedTooBig(host string, size int) {
 func codexShunned(host string) bool {
 	codexShunMu.Lock()
 	defer codexShunMu.Unlock()
-	until, ok := codexShun[host]
-	if ok && time.Now().After(until) {
+	s, ok := codexShun[host]
+	if ok && time.Now().After(s.until) {
 		delete(codexShun, host)
 		return false
 	}
 	return ok
 }
 
-func shunCodexSocket(host string, why string, d time.Duration) {
+// SocketFallback reports whether host is currently in a Responses WebSocket
+// HTTP fallback window (shunCodexSocket), returning when WebSocket will be
+// tried again and the reason it fell back (#10767).
+func SocketFallback(host string) (until time.Time, reason string, ok bool) {
+	if host == "" {
+		return time.Time{}, "", false
+	}
 	codexShunMu.Lock()
-	until, was := codexShun[host]
-	if t := time.Now().Add(d); !was || t.After(until) {
-		codexShun[host] = t
+	defer codexShunMu.Unlock()
+	s, ok := codexShun[host]
+	if !ok {
+		return time.Time{}, "", false
+	}
+	if time.Now().After(s.until) {
+		delete(codexShun, host)
+		return time.Time{}, "", false
+	}
+	return s.until, s.why, true
+}
+
+func shunCodexSocket(host string, why string, d time.Duration) {
+	now := time.Now()
+	codexShunMu.Lock()
+	prev, was := codexShun[host]
+	if was && now.After(prev.until) {
+		was = false
+	}
+	if t := now.Add(d); !was || t.After(prev.until) {
+		codexShun[host] = socketShun{until: t, why: why}
 	}
 	codexShunMu.Unlock()
 	if !was {
@@ -264,6 +310,11 @@ func (t codexSocket) overSocket(req *http.Request, shun, relay bool) (*http.Resp
 	if key != "" {
 		if s, ok := codexShape(body); ok {
 			shape = s
+			// A prediction shares the thread's id but continues a different
+			// history. Keep its reply off the user's socket (#10357).
+			if requestCallKind(req.Header, requestSessionMetadata(req.Header, body)) == "thread_sample" {
+				key += ":thread_sample"
+			}
 		} else {
 			key = ""
 		}
@@ -286,6 +337,9 @@ func (t codexSocket) overSocket(req *http.Request, shun, relay bool) (*http.Resp
 		send, after := msg, ""
 		translated, _ := req.Context().Value(translatedSocketInputKey{}).(bool)
 		rebuilt, _ := req.Context().Value(rebuiltSocketInputKey{}).(bool)
+		// a step magpie gave its placeholder reasoning: in the input
+		// magpie built, or by withReasoningText (#10684)
+		shape.placed = rebuilt || placedReasoning(req.Context())
 		if relay && codexDeltaLapsed(k.key) {
 			// it answered this conversation's delta not as one lately:
 			// whole on its socket
@@ -314,6 +368,7 @@ func (t codexSocket) overSocket(req *http.Request, shun, relay bool) (*http.Resp
 	if codexMessageTooBig(req.URL.Host, len(msg)) {
 		return viaHTTP()
 	}
+	began := time.Now()
 	res, err := t.socket(req, msg, key, shape, shun, relay, copilot)
 	if errors.Is(err, errCodexSocketRelayError) {
 		// a relay's socket answered a new turn with an error: HTTP
@@ -326,7 +381,12 @@ func (t codexSocket) overSocket(req *http.Request, shun, relay bool) (*http.Resp
 		return res, err
 	}
 	if errors.Is(err, errCodexSocketFallBack) {
-		return viaHTTP()
+		twice := shun && errors.Is(err, errCodexSocketTwice)
+		res, err := viaHTTP()
+		if twice && err == nil && res.StatusCode < 400 {
+			codexSentTwice(req.URL.Host, len(msg), began)
+		}
+		return res, err
 	}
 	return res, err
 }
@@ -360,6 +420,9 @@ func codexContinues(body []byte) bool {
 var (
 	// errCodexSocketFallBack says the turn goes over HTTP after all.
 	errCodexSocketFallBack = errors.New("codex: over HTTP")
+	// errCodexSocketTwice is errCodexSocketFallBack for a turn that had
+	// gone up on a new socket already (codexSentTwice).
+	errCodexSocketTwice = fmt.Errorf("%w, uploaded twice", errCodexSocketFallBack)
 	// errCodexSocketAgain says a kept socket failed before the reply was
 	// handed on, and the turn goes whole on a new one.
 	errCodexSocketAgain = errors.New("codex: on a new socket")
@@ -702,12 +765,12 @@ func (t codexSocket) turn(req *http.Request, k *codexKept, msg []byte, shape *co
 			if res, fall := codexSocketError(req, header, frame, k.copilot); fall || res != nil {
 				body.Close()
 				if fall {
-					return nil, errCodexSocketFallBack
+					return nil, errCodexSocketTwice
 				}
 				return res, nil
 			}
 		}
-		if after != "" && kind != "codex.rate_limits" && kind != "codex.response.metadata" &&
+		if after != "" && !codexEcholess(k.host) && kind != "codex.rate_limits" && kind != "codex.response.metadata" &&
 			(kind != "response.created" || topGet(frame, "response").Get("previous_response_id").String() != after) {
 			// a relay that answers the new input alone as a whole
 			// conversation: nothing has been handed on, and the turn goes
@@ -721,6 +784,7 @@ func (t codexSocket) turn(req *http.Request, k *codexKept, msg []byte, shape *co
 			break
 		}
 	}
+	codexSocketAnswered(k.host, len(msg))
 	return &http.Response{
 		Status:        "200 OK",
 		StatusCode:    http.StatusOK,
@@ -767,12 +831,14 @@ func socketTrace(req *http.Request, reused bool) *httptrace.ClientTrace {
 // connection, a normal close with no reply), nothing has reached the
 // caller and the backend has begun no reply, so the same body is asked
 // over HTTP, which answers as the route does. A 1009 is remembered for
-// that host (refusedTooBig).
+// that host (refusedTooBig), and any other end counts to its socket being
+// left alone (codexSentTwice).
 func codexSocketEnded(host string, size int, err error) error {
 	if websocket.CloseStatus(err) == websocket.StatusMessageTooBig {
 		refusedTooBig(host, size)
+		return errCodexSocketFallBack
 	}
-	return errCodexSocketFallBack
+	return errCodexSocketTwice
 }
 
 // codexSocketError is the HTTP reply an error frame that comes ahead of
@@ -910,10 +976,12 @@ type codexSocketBody struct {
 	shapes []codexItemShape
 	// turnless: output without a turn_id's metadata (codexKept.turnless)
 	turnless []codexTurnless
-	pending  []byte
-	done     bool
-	err      error
-	closed   atomic.Bool
+	// said: what output's reasoning says (codexKept.said)
+	said    []codexSaid
+	pending []byte
+	done    bool
+	err     error
+	closed  atomic.Bool
 }
 
 // frame is the socket's next frame, nil for one the reply leaves out.
@@ -950,6 +1018,7 @@ func (b *codexSocketBody) frame() ([]byte, error) {
 				b.relayed = append(b.relayed, relayed)
 				b.shapes = append(b.shapes, codexShapeOf([]byte(it.Raw)))
 				b.turnless = append(b.turnless, codexTurnlessItem([]byte(it.Raw)))
+				b.said = append(b.said, codexSaidOf([]byte(it.Raw)))
 			} else {
 				b.shape = nil
 			}
@@ -961,7 +1030,7 @@ func (b *codexSocketBody) frame() ([]byte, error) {
 			// from this one
 			b.k.fields, b.k.input = b.shape.fields, b.shape.sums
 			b.k.output, b.k.sealed, b.k.relayed, b.k.shapes, b.k.replyID = b.output, b.sealed, b.relayed, b.shapes, id
-			b.k.turnless = b.turnless
+			b.k.turnless, b.k.said = b.turnless, b.said
 			codexKeepPut(b.k)
 		} else {
 			b.k.closeNormally()

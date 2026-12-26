@@ -228,7 +228,7 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 			if p.Hidden {
 				continue
 			}
-			name, icon := p.Name, p.Icon
+			name, icon := p.Shown(), p.Icon
 			if name == "" {
 				n, i := provider.KnownFace(p.ID)
 				name = n
@@ -293,11 +293,14 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		q := r.URL.Query()
 		offset, _ := strconv.Atoi(q.Get("offset"))
 		limit, _ := strconv.Atoi(q.Get("limit"))
-		l, err := usageapi.LedgerPageContext(r.Context(), periodOf(q.Get("period")), ledgerFilter(r), offset, limit)
+		remotes := usageapi.ReadRemotes()
+		l, err := usageapi.LedgerPageOf(r.Context(), periodOf(q.Get("period")), ledgerFilter(r), offset, limit, labelPick(q.Get("label")))
 		if usageUnread(rw, err) {
 			return
 		}
-		writeJSON(rw, l)
+		labelRequests(&l)
+		titleRequests(&l)
+		writeJSON(rw, usageapi.LedgerHere{Ledger: l, Remotes: remotes})
 	}))
 	// the MCP tool calls magpie saw over a period (24h, 7d, 30d), by server
 	// and tool: the Library's MCP page counts each server's from it, and
@@ -315,11 +318,21 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 	// page's filters keep, read from the same index as the page, coalesced
 	// and kept briefly while the log is actively written (#10229)
 	mux.HandleFunc("GET /api/usage/heatmap", coldTurn(func(rw http.ResponseWriter, r *http.Request) {
-		h, err := usageapi.HeatmapContext(r.Context(), ledgerFilter(r))
+		h, err := usageapi.HeatmapIn(r.Context(), ledgerFilter(r), labelPick(r.URL.Query().Get("label")))
 		if usageUnread(rw, err) {
 			return
 		}
 		writeJSON(rw, h)
+	}))
+	// the year in review (0x0717_ on X): ?year= (this one when none), of
+	// every call the page counts, read on this computer and sent nowhere
+	mux.HandleFunc("GET /api/usage/recap", coldTurn(func(rw http.ResponseWriter, r *http.Request) {
+		year, _ := strconv.Atoi(r.URL.Query().Get("year"))
+		rc, err := usageapi.RecapOf(r.Context(), year, usageapi.ZoneOf(r))
+		if usageUnread(rw, err) {
+			return
+		}
+		writeJSON(rw, rc)
 	}))
 	// what was said in one request, read from the agent's session file when the
 	// row is opened, between two times (the call's own, or a gateway request's
@@ -351,7 +364,11 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		// reader's day
 		f := ledgerFilter(r)
 		now := usage.Clock().In(f.Zone)
-		rows := usage.LedgerOfAt(p, f, now).Rows
+		rows := usage.NameLevels(usage.RowsOfSessions(usage.LedgerOfAt(p, f, now).Rows, labelPick(q.Get("label"))))
+		if err := usage.NotCounted(len(rows)); err != nil {
+			fail(rw, err) // an empty file says there were none
+			return
+		}
 		rw.Header().Set("Content-Type", "text/csv; charset=utf-8")
 		rw.Header().Set("Content-Disposition", `attachment; filename="`+csvStamp(p, q.Get("day"), now)+`.csv"`)
 		usage.WriteCSV(rw, rows)
@@ -362,7 +379,11 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		p := periodOf(q.Get("period"))
 		f := ledgerFilter(r)
 		now := usage.Clock().In(f.Zone)
-		rows := usage.LedgerOfAt(p, f, now).Rows
+		rows := usage.NameLevels(usage.RowsOfSessions(usage.LedgerOfAt(p, f, now).Rows, labelPick(q.Get("label"))))
+		if err := usage.NotCounted(len(rows)); err != nil {
+			fail(rw, err)
+			return
+		}
 		var b bytes.Buffer
 		if err := usage.WriteCSV(&b, rows); err != nil {
 			fail(rw, err)
@@ -411,7 +432,10 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 			}
 			ctx = provider.Asked(ctx)
 		}
-		ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+		// its cards are looked at now, and it asks again while a read is
+		// under way (X-Magpie-Reading)
+		provider.UsageSeen()
+		ctx, cancel := context.WithTimeout(provider.InParts(ctx), 12*time.Second)
 		defer cancel()
 		// a WorkBuddy (China) account's card says how its daily check-in
 		// went (#694)
@@ -435,6 +459,9 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		// and which models each of the rest counts, when not every one,
 		// for a Routing seat to show only its model's (chen on Discord)
 		qs = provider.WithModelScope(qs)
+		// and which windows a usage cap counts, for key-plan rows on the
+		// Providers page (#10768) and credit-cap notices
+		qs = provider.WithCappedList(qs)
 		// and which of the rest the menu bar can show, by kind, for
 		// Settings to pick among (settings.TrayWindows)
 		qs = withTrayKinds(qs)
@@ -444,6 +471,17 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 			rw.Header().Set("X-Magpie-Reading", "1")
 		}
 		writeJSON(rw, qs)
+	})
+	// The spend caps set on API keys and the providers' budgets, what
+	// magpie counted spent of each and when it renews, for the tray
+	// panel's Allowances tab and Settings' menu bar picks (Goodwu on
+	// Discord); only the ones set, and no vendor is asked.
+	mux.HandleFunc("GET /api/usage/spendcaps", func(rw http.ResponseWriter, r *http.Request) {
+		caps := spendCaps(time.Now(), nil)
+		if caps == nil {
+			caps = []spendCap{}
+		}
+		writeJSON(rw, caps)
 	})
 	// One card read again, from its refresh button (#840): ?provider= and,
 	// of a card with several accounts, &user=; the others are left as they
@@ -457,7 +495,7 @@ func usageRoutes(mux *http.ServeMux, w Windows) {
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
 		provider.RefreshUsage(ctx, id, r.URL.Query().Get("user"))
-		writeJSON(rw, withTrayKinds(provider.WithModelScope(provider.WithAccountsOff(provider.WithModelsOff(provider.WithHeldWindows(provider.WithWindowPeriods(provider.WithWindowStarts(usage.WithWindowHolds(provider.InProviderOrder(provider.WithCheckins(provider.Quotas(ctx))), usage.Clock()), usage.Clock())), usage.Clock()))))))
+		writeJSON(rw, withTrayKinds(provider.WithCappedList(provider.WithModelScope(provider.WithAccountsOff(provider.WithModelsOff(provider.WithHeldWindows(provider.WithWindowPeriods(provider.WithWindowStarts(usage.WithWindowHolds(provider.InProviderOrder(provider.WithCheckins(provider.Quotas(ctx))), usage.Clock()), usage.Clock())), usage.Clock())))))))
 	})
 	// WorkBuddy's daily check-in pressed now, from the Usage card, for
 	// each account not in yet today, as `magpie accounts checkin` does; the

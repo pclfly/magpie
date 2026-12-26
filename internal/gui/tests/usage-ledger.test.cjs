@@ -190,6 +190,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           await tab.locator(key === "agent" ? "#ledAgent" : "#ledProvider").click();
           await tab.locator(key === "agent" ? ".sess-menu .pm-item" : ".pc-pop [role=option]", { hasText: name }).click(); // providers: the provider combobox
           await lastAsked(tab, asked, q => q.get(key) === removed);
+          await tab.keyboard.press("Escape"); // the menu stays for more picks
           await tab.locator("#period .opt").nth(2).click();
           await lastAsked(tab, asked, q => q.get("period") === "7d" && !q.has(key) && q.get("offset") === "0");
           assert.equal(await tab.locator(key === "agent" ? "#ledAgent" : "#ledProvider").textContent(), all);
@@ -231,7 +232,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.deepEqual(await page.locator(".led thead th").allTextContents(), w.cols.map((c) => c === w.cols[7] && tight ? w.inAll : c));
         assert.equal(await page.locator(".led tbody tr").count(), 100, "a page of 100");
         assert.equal(await page.locator("#ledSum").textContent().then((s) => s.split(" · ")[0]), w.sum);
-        assert.equal((await page.locator("#ledPager > span").textContent()), w.pager);
+        assert.equal((await page.locator("#ledPager .led-at").textContent()), w.pager);
 
         // the first row: asked for sol, sent gpt-6-sol, served gpt-6-luna, amber
         const first = page.locator(".led tbody tr").first().locator("td");
@@ -288,7 +289,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.waitForFunction(() => document.querySelectorAll(".led tbody tr").length === 30);
         await page.waitForTimeout(200);
         assert(Math.abs(await pagerAt() - at) <= 1, "Older leaves the pager where it was, within pixel rounding");
-        assert.equal(await page.locator("#ledPager > span").textContent(), lang === "en" ? "101–130 of 130" : "第 101–130 条，共 130 条");
+        assert.equal(await page.locator("#ledPager .led-at").textContent(), lang === "en" ? "101–130 of 130" : "第 101–130 条，共 130 条");
         await click(page, page.locator("#ledPager button", { hasText: w.newer }));
         await lastAsked(page, asked, (q) => q.get("offset") === "0");
         await page.waitForFunction(() => document.querySelectorAll(".led tbody tr").length === 100);
@@ -309,6 +310,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await click(page, page.locator("#ledAgent"));
         await page.locator(".sess-menu .pm-item", { hasText: "Claude Code" }).click();
         await lastAsked(page, asked, (q) => q.get("agent") === "claude");
+        await page.keyboard.press("Escape"); // the menu stays for more picks
         await page.waitForFunction(() => [...document.querySelectorAll(".led tbody tr td:nth-child(2)")].every((c) => c.textContent === "Claude Code"));
         assert.equal(await page.locator("#ledAgent").textContent(), "Claude Code");
 

@@ -70,8 +70,11 @@ func packsFor(root string) {
 	names, _ := filepath.Glob(filepath.Join(root, "*.pack"))
 	slices.Sort(names) // named by when written: a later pack's entry stands
 	for _, name := range names {
-		for _, e := range readPackIndex(name) {
-			callPacks.byPath[e.Path] = &packRef{file: name, e: e}
+		es := readPackIndex(name)
+		refs := make([]packRef, len(es)) // side by side, as the paths are
+		for i, e := range es {
+			refs[i] = packRef{file: name, e: e}
+			callPacks.byPath[e.Path] = &refs[i]
 		}
 	}
 }
@@ -282,11 +285,11 @@ func forgetCallPacks() {
 	callPacks.Unlock()
 }
 
-// sweepCallPacks removes the packs in root none of whose sessions is
+// sweepCallPacks removes those of packs, root's, none of whose sessions is
 // still listed (on), and forgets them. A pack written in the last minute
 // is left: its sessions may not point at it yet (flushCallPack). So is
 // one held (keepGone): calls of it couldn't be kept yet.
-func sweepCallPacks(root string, on map[string]struct{}, hold map[string]bool) {
+func sweepCallPacks(root string, on map[string]struct{}, packs []string, hold map[string]bool) {
 	callPacks.Lock()
 	packsFor(root)
 	live := map[string]bool{}
@@ -299,9 +302,9 @@ func sweepCallPacks(root string, on map[string]struct{}, hold map[string]bool) {
 		}
 	}
 	callPacks.Unlock()
-	names, _ := filepath.Glob(filepath.Join(root, "*.pack"))
-	for _, name := range names {
-		if live[name] || hold[filepath.Base(name)] {
+	for _, pack := range packs {
+		name := filepath.Join(root, pack)
+		if live[name] || hold[pack] {
 			continue
 		}
 		if st, err := os.Stat(name); err != nil || time.Since(st.ModTime()) < time.Minute {
