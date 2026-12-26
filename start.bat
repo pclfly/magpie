@@ -53,7 +53,7 @@ echo.
 REM ---- do not start a second copy on the same port ----
 for /f "tokens=5" %%P in ('netstat -ano ^| findstr /c:"LISTENING" ^| findstr /c:":%GW_PORT% "') do (
   echo [ERROR] port %GW_PORT% is already taken by PID %%P - magpie is probably running.
-  echo         Stop it first:  taskkill /F /PID %%P
+  echo         Use the tray icon to restart or exit it, or stop it: taskkill /F /PID %%P
   echo.
   pause
   exit /b 1
@@ -71,17 +71,12 @@ echo     Anthropic  ANTHROPIC_BASE_URL=http://127.0.0.1:%GW_PORT%        ANTHROP
 echo     Gemini     GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:%GW_PORT%    GEMINI_API_KEY=magpie
 echo   Web UI   !WEB_URL!
 echo.
-echo   Ctrl+C stops the service.
+echo   Tray: left-click opens the page; right-click restarts or stops the service.
 echo.
 
-REM ---- open the page once the port answers (the page itself needs the key) ----
-start "" /b powershell -NoProfile -WindowStyle Hidden -Command ^
-  "for($i=0;$i -lt 80;$i++){ if(Test-NetConnection -ComputerName 127.0.0.1 -Port %WEB_PORT% -InformationLevel Quiet -WarningAction SilentlyContinue){ break }; Start-Sleep -Milliseconds 500 }; Start-Process '!WEB_URL!'"
-
-"%MAGPIE_EXE%" serve --web
-set "RC=%ERRORLEVEL%"
-
+REM ---- run the service under the tray icon ----
+start "" powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0tray.ps1" -Exe "%MAGPIE_EXE%" -WebPort %WEB_PORT% -GatewayPort %GW_PORT% -OpenOnStart
+echo [tray] magpie started in the notification area.
 echo.
-echo [exit] magpie stopped, code %RC%.
-pause
+exit /b 0
 endlocal
